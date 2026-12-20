@@ -1,5 +1,6 @@
 //! Main TUI loop - coordinates rendering and event handling.
 
+
 use crate::{
     app::{AppMode, ConfirmKind, InputMode, KodApp},
     event::{Event, EventHandler, KeyCode},
@@ -8,18 +9,18 @@ use crate::{
         AgentPanelWidget, ApprovalWidget, ChatWidget, CompletionsWidget, HeaderWidget, HelpWidget,
         InputWidget, QuestionWidget, StatusWidget,
     },
+    ui::activity_rail::HitRegion,
 };
 use kod_config::{KodConfig, LlmConfig};
 use kod_core::{KodEngine, RouterConfig};
 use kod_error::{KodError, Result};
 use num_traits::ToPrimitive;
-use ratatui::{
-    Terminal,
-    backend::CrosstermBackend,
-    layout::{Constraint, Direction, Layout},
-};
+use tuvix::cancellation::CancellationToken;
+use tuvix::geometry::{Position, Rect};
+use tuvix::hit::HitMap;
+use tuvix::layout::{Constraint, Layout};
+use tuvix::runtime::{DefaultRunner, InputMode as TuvixInputMode};
 use std::fmt::Write as _;
-use std::io::Stdout;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -27,7 +28,7 @@ use std::time::Duration;
 pub struct TuiLoop {
     app: KodApp,
     event_handler: EventHandler,
-    terminal: Option<Terminal<CrosstermBackend<Stdout>>>,
+    terminal: Option<DefaultRunner>,
     /// The presence marker this session wrote, so the clean-exit path
     /// can remove exactly its own file. `None` when the marker could not
     /// be written (no home directory, a read-only `~/.kod`), which is
@@ -70,16 +71,129 @@ pub struct TuiLoop {
     no_resume: bool,
     /// Whether mouse capture is currently enabled. Tracked here so
     /// the `m` key can toggle it without querying the terminal
-    /// (crossterm has no "is capture enabled?" query on all
-    /// platforms) and so `restore_terminal` can send the right
-    /// disable-or-nothing command on exit. Defaults to ON so the
-    /// wheel scrolls the chat; `m` switches to select-mode (capture
-    /// off, native drag-select works, wheel goes to the terminal).
+    /// (the input stack has no "is capture enabled?" query) and so
+    /// `resume_terminal` can push the right mode on re-entry.
+    /// Defaults to ON so the wheel scrolls the chat; `m` switches to
+    /// select-mode (capture off, native drag-select works, wheel goes
+    /// to the terminal).
     mouse_captured: bool,
+    /// Per-frame click surface, rebuilt by `render()` from the pill
+    /// regions the chat widget registers (see `HitRegion`).
+    /// Mouse clicks resolve against the last painted frame.
+    hit_map: HitMap<HitRegion>,
+    /// Cancellation token of the most recent render pass. A fresh
+    /// token is minted per frame in `render()`; cancelling it
+    /// abandons that frame instead of committing it (see
+    /// `Terminal::draw_cancellable`). Cancelled when a generation is
+    /// aborted, so a stale frame never commits.
+    render_token: CancellationToken,
+    /// Fingerprint of the last COMMITTED chat paint (see
+    /// `crate::ui::chat_fingerprint`). When the next frame's
+    /// fingerprint matches, the chat widget is skipped: the
+    /// persistent DOM already shows those cells. `None` before the
+    /// first frame (or after a cancelled frame, which commits
+    /// nothing). Only updated on a committed frame.
+    last_chat_fp: Option<u64>,
 
     /// T4-H4: handles to spawned background tasks. Aborted on
     /// quit so they cannot mutate shared state after teardown.
     bg_tasks: Vec<tokio::task::JoinHandle<()>>,
+}
+
+/// The frame's layout regions. Computed by [`layout_areas`] and shared
+/// by the chat fingerprint (before the draw) and the paint closure, so
+/// both agree on the chat area.
+#[derive(Debug, Clone, Copy)]
+struct LayoutAreas {
+    header: Rect,
+    chat: Rect,
+    status: Rect,
+    input: Rect,
+    completions: Option<Rect>,
+    agent_panel: Option<Rect>,
+}
+
+fn layout_areas(size: Rect, app: &KodApp) -> LayoutAreas {
+    // Popup sits above the status bar; the input is anchored at the
+    // bottom. The chat takes the rest.
+    let popup_height: u16 = if app.show_completions() {
+        CompletionsWidget::height(app)
+    } else {
+        0
+    };
+    let input_height: u16 = app.input_height_rows(size.width);
+    let rows = if popup_height > 0 {
+        vec![
+            Constraint::Length(1),
+            Constraint::Min(1),
+            Constraint::Length(popup_height),
+            Constraint::Length(1),
+            Constraint::Length(input_height),
+        ]
+    } else {
+        vec![
+            Constraint::Length(1),
+            Constraint::Min(1),
+            Constraint::Length(1),
+            Constraint::Length(input_height),
+        ]
+    };
+    let chunks = Layout::vertical(rows).split(size);
+    // chunk 0 header, chunk 1 chat, then completions (when shown),
+    // status, input at the bottom.
+    let (chat_idx, input_idx, popup_idx) = if popup_height > 0 {
+        (1usize, 4usize, Some(2usize))
+    } else {
+        (1usize, 3usize, None)
+    };
+    let status_idx = input_idx - 1;
+    let (chat, agent_panel) = if *app.mode() == AppMode::AgentPanel {
+        // Agent mode: chat takes the left 70%, the agent panel takes
+        // the right 30%.
+        let cols = Layout::horizontal([
+            Constraint::Percentage(70),
+            Constraint::Percentage(30),
+        ])
+        .split(chunks[chat_idx]);
+        (cols[0], Some(cols[1]))
+    } else {
+        (chunks[chat_idx], None)
+    };
+    LayoutAreas {
+        header: chunks[0],
+        chat,
+        status: chunks[status_idx],
+        input: chunks[input_idx],
+        completions: popup_idx.map(|i| chunks[i]),
+        agent_panel,
+    }
+}
+
+/// Overlay-visibility bits (see `crate::ui::chat_fingerprint`) for
+/// this frame. An overlay paints over the chat, so opening or closing
+/// one must repaint the chat underneath.
+fn overlay_bits(app: &KodApp) -> u8 {
+    use crate::ui::chat_fingerprint::{
+        OVERLAY_APPROVAL, OVERLAY_COMPLETIONS, OVERLAY_HELP, OVERLAY_PALETTE,
+        OVERLAY_QUESTION,
+    };
+    let mut bits = 0u8;
+    if app.show_help() {
+        bits |= OVERLAY_HELP;
+    }
+    if app.is_approving() {
+        bits |= OVERLAY_APPROVAL;
+    }
+    if crate::ui::PaletteWidget::should_show(app) {
+        bits |= OVERLAY_PALETTE;
+    }
+    if app.is_asking() {
+        bits |= OVERLAY_QUESTION;
+    }
+    if app.show_completions() {
+        bits |= OVERLAY_COMPLETIONS;
+    }
+    bits
 }
 
 impl TuiLoop {
@@ -100,6 +214,9 @@ impl TuiLoop {
             cli_preset: None,
             no_resume: false,
             mouse_captured: true,
+            hit_map: HitMap::new(),
+            render_token: CancellationToken::new(),
+            last_chat_fp: None,
             bg_tasks: Vec::new(),
         }
     }
@@ -159,8 +276,8 @@ impl TuiLoop {
     ///
     /// The TUI is in raw mode on the alternate screen while this
     /// runs; both are suspended for the editor's lifetime and
-    /// restored after. A failure to restore either — a crash in
-    /// `crossterm::execute!` or the shell — is surfaced as an error
+    /// restored after. A failure to suspend or resume — a crash in
+    /// the terminal restore or the shell — is surfaced as an error
     /// so the caller can decide whether to abort the whole session;
     /// a silent failure leaves the user staring at a broken
     /// terminal.
@@ -174,7 +291,6 @@ impl TuiLoop {
     ///
     /// Returns `Err` when the underlying operation fails.
     pub fn open_external_editor(&mut self, initial: &str) -> Result<String> {
-        use crossterm::execute;
 
         // Write the initial buffer to a temp file. The prefix keeps
         // two `kod` processes on the same machine from clobbering
@@ -203,17 +319,10 @@ impl TuiLoop {
         // Suspend TUI mode. Order matters: leave the alternate
         // screen *before* disabling raw mode so the terminal's
         // cursor and scrollback are restored first.
-        if let Some(terminal) = &mut self.terminal {
-            let _ = terminal.show_cursor();
-        }
-        execute!(
-            std::io::stdout(),
-            crossterm::event::DisableMouseCapture,
-            crossterm::terminal::LeaveAlternateScreen,
-        )
-        .map_err(|e| KodError::Internal(format!("could not leave alternate screen: {e}")))?;
-        crossterm::terminal::disable_raw_mode()
-            .map_err(|e| KodError::Internal(format!("could not disable raw mode: {e}")))?;
+        // `suspend_terminal` unwinds the runner (input modes off,
+        // cursor shown) and the global terminal state; the matching
+        // `resume_terminal` below re-enters.
+        self.suspend_terminal()?;
 
         // Resolve the editor: $EDITOR, then $VISUAL, then `vi`.
         let editor = std::env::var("EDITOR")
@@ -237,27 +346,12 @@ impl TuiLoop {
 
         // Always restore the TUI, even when the editor failed —
         // a user whose `$EDITOR` was set to garbage should still
-        // come back to a working `kod`.
-        let restore = (|| -> Result<()> {
-            crossterm::terminal::enable_raw_mode()
-                .map_err(|e| KodError::Internal(format!("could not re-enable raw mode: {e}")))?;
-            execute!(std::io::stdout(), crossterm::terminal::EnterAlternateScreen,).map_err(
-                |e| KodError::Internal(format!("could not re-enter alternate screen: {e}")),
-            )?;
-            // Restore mouse mode as it was: a user who dropped to
-            // select-mode (capture off) to copy text gets it back
-            // after returning from $EDITOR.
-            if self.mouse_captured {
-                execute!(std::io::stdout(), crossterm::event::EnableMouseCapture,).map_err(
-                    |e| KodError::Internal(format!("could not restore mouse capture: {e}")),
-                )?;
-            }
-            if let Some(terminal) = &mut self.terminal {
-                let _ = terminal.clear();
-                let _ = terminal.hide_cursor();
-            }
-            Ok(())
-        })();
+        // come back to a working `kod`. `resume_terminal` re-enters
+        // via `try_init`, re-pushes the input modes (mouse capture
+        // only when it was on — a user who dropped to select-mode
+        // to copy text gets that back after returning from $EDITOR)
+        // and forces a full repaint.
+        let restore = self.resume_terminal();
         restore?;
 
         // Read the file back regardless of the editor's exit code —
@@ -594,11 +688,11 @@ impl TuiLoop {
 
     /// Drop the buffer diff state so the next `draw` repaints every
     /// cell. Use after anything could have written to the terminal
-    /// behind ratatui's back (an external raw write, a resize) or when
+    /// behind tuvix's back (an external raw write, a resize) or when
     /// the bottom of the transcript changed abruptly (an error row).
     fn force_repaint(&mut self) {
-        if let Some(terminal) = self.terminal.as_mut() {
-            let _ = terminal.clear();
+        if let Some(runner) = self.terminal.as_mut() {
+            let _ = runner.terminal_mut().clear();
         }
     }
 
@@ -612,8 +706,6 @@ impl TuiLoop {
     /// transcript rows over the input box; the diff-based redraw never
     /// repairs the damage.
     fn suspend_and_print(&mut self, text: &str) -> Result<()> {
-        use crossterm::terminal::{self, EnterAlternateScreen, LeaveAlternateScreen};
-
         if self.terminal.is_none() {
             // No TUI on the terminal (tests, headless call): plain
             // printing is safe and keeps stdout semantics.
@@ -621,25 +713,15 @@ impl TuiLoop {
             return Ok(());
         }
 
-        terminal::disable_raw_mode()
-            .map_err(|e| KodError::Internal(format!("Failed to disable raw mode: {e}")))?;
-        crossterm::execute!(std::io::stdout(), LeaveAlternateScreen)
-            .map_err(|e| KodError::Internal(format!("Failed to leave alternate screen: {e}")))?;
+        self.suspend_terminal()?;
 
         println!("\n{text}\n"); // tripwire:allow — TUI already suspended
 
-        terminal::enable_raw_mode()
-            .map_err(|e| KodError::Internal(format!("Failed to enable raw mode: {e}")))?;
-        crossterm::execute!(std::io::stdout(), EnterAlternateScreen)
-            .map_err(|e| KodError::Internal(format!("Failed to enter alternate screen: {e}")))?;
-        self.force_repaint();
-        if let Some(terminal) = self.terminal.as_mut() {
-            // Re-entering the alternate screen can reset cursor
-            // visibility on some terminals; the input box draws its own
-            // block caret, so keep the hardware cursor hidden.
-            let _ = terminal.hide_cursor();
-        }
-        Ok(())
+        // Re-entering the alternate screen can reset cursor
+        // visibility on some terminals; the input box draws its own
+        // block caret, so keep the hardware cursor hidden.
+        // (`resume_terminal` hides it and forces a full repaint.)
+        self.resume_terminal()
     }
 
     /// Initialize terminal.
@@ -656,23 +738,45 @@ impl TuiLoop {
     pub fn init_terminal(&mut self) -> Result<()> {
         let result = self.init_terminal_inner();
         if result.is_err() {
-            let _ = crossterm::execute!(
-                std::io::stdout(),
-                crossterm::event::DisableBracketedPaste,
-                crossterm::event::DisableMouseCapture,
-                crossterm::terminal::LeaveAlternateScreen,
-            );
-            let _ = crossterm::terminal::disable_raw_mode();
+            // TPD-07: any failure after raw mode was enabled must
+            // restore the previous state. Best-effort teardown on
+            // every error path: unwind a half-built runner, then the
+            // global terminal state.
+            if let Some(mut runner) = self.terminal.take() {
+                let _ = runner.restore();
+            }
+            let _ = tuvix::runtime::try_restore_global();
             self.terminal = None;
             kod_types::term::set_tui_active(false);
+        } else {
+            self.event_handler.start_input_loop();
         }
         result
     }
 
+    /// Enter the TUI: raw mode + alternate screen via
+    /// `tuvix::runtime::try_init_persistent`, then push the input modes.
+    /// The terminal keeps a persistent DOM, so `render()` can skip
+    /// regions whose fingerprint did not change (see `last_chat_fp`).
+    /// The input loop is NOT started here — `init_terminal` starts
+    /// it once, and suspend/resume cycles (`resume_terminal`)
+    /// re-enter without restarting it.
     fn init_terminal_inner(&mut self) -> Result<()> {
-        crossterm::terminal::enable_raw_mode()
-            .map_err(|e| KodError::Internal(format!("Failed to enable raw mode: {e}")))?;
+        // One call: panic hook, raw mode, alternate screen. The
+        // returned runner owns the terminal lifecycle; dropping it
+        // (or `restore()`) unwinds the input modes it pushed.
+        let mut runner = tuvix::runtime::try_init_persistent()
+            .map_err(|e| KodError::Internal(format!("Failed to initialize terminal: {e}")))?;
 
+        // Bracketed paste first, mouse capture last: the `m` key
+        // toggles mouse capture by popping the top of the input
+        // stack, so MouseCapture must stay on top (see the `m`
+        // handler). H-T9: bracketed paste — without it, a paste of
+        // a code block delivers literal Enter keystrokes and the
+        // first line is submitted as a prompt.
+        runner
+            .push_input_mode(TuvixInputMode::BracketedPaste)
+            .map_err(|e| KodError::Internal(format!("Failed to enable bracketed paste: {e}")))?;
         // Mouse capture ON by default: the wheel scrolls the chat
         // (with capture off the wheel never reaches the app, so on
         // short screens there is no way to scroll while typing).
@@ -681,29 +785,28 @@ impl TuiLoop {
         // select-mode (capture off, drag-select works, wheel goes to
         // the terminal). `y` / `/copy` copies the last reply with no
         // selection needed.
-        crossterm::execute!(
-            std::io::stdout(),
-            crossterm::terminal::EnterAlternateScreen,
-            crossterm::event::EnableMouseCapture,
-            // H-T9: bracketed paste. Without it, a paste of a code
-            // block delivers literal Enter keystrokes and the first
-            // line is submitted as a prompt.
-            crossterm::event::EnableBracketedPaste,
-        )
-        .map_err(|e| KodError::Internal(format!("Failed to enter alternate screen: {e}")))?;
-
-        let backend = CrosstermBackend::new(std::io::stdout());
-        let mut terminal = Terminal::new(backend)
-            .map_err(|e| KodError::Internal(format!("Failed to create terminal: {e}")))?;
+        if self.mouse_captured {
+            runner
+                .push_input_mode(TuvixInputMode::MouseCapture)
+                .map_err(|e| KodError::Internal(format!("Failed to enable mouse capture: {e}")))?;
+        }
 
         // Hide the terminal's own cursor. InputWidget draws an inline
         // `▌` at the current position, and leaving the real cursor
         // visible produced two carets on screen — one at the input
-        // box and one wherever ratatui last placed the hardware cursor.
-        // `restore_terminal` calls `show_cursor` on the way out.
-        let _ = terminal.hide_cursor();
+        // box and one wherever the terminal last placed the hardware cursor.
+        // `restore_terminal` shows the cursor on the way out.
+        let _ = runner.terminal_mut().hide_cursor();
 
-        self.terminal = Some(terminal);
+        // Register the pushed input modes as the panic-restore spec
+        // (TPD-08): a panic on any thread then disables mouse capture
+        // + bracketed paste, so the user's shell never shows literal
+        // `ESC[200~` sequences after a crash. The restorer itself is
+        // a no-op — `run()`'s hook and `try_init`'s hook do the
+        // actual restoring; this only publishes the spec.
+        runner.install_panic_hook(|_spec| {});
+
+        self.terminal = Some(runner);
 
         // The TUI now owns the terminal: raw stdout/stderr writes would
         // land at the live cursor and garble the frame (and the
@@ -711,8 +814,31 @@ impl TuiLoop {
         // so the tracing subscriber routes to ~/.kod/session.log.
         kod_types::term::set_tui_active(true);
 
-        self.event_handler.start_input_loop();
+        Ok(())
+    }
 
+    /// Suspend the TUI: unwind the runner (input modes off, cursor
+    /// shown) and restore the global terminal state (raw mode off,
+    /// alternate screen left). The terminal field is cleared; call
+    /// `resume_terminal` to re-enter.
+    fn suspend_terminal(&mut self) -> Result<()> {
+        kod_types::term::set_tui_active(false);
+        if let Some(mut runner) = self.terminal.take() {
+            runner
+                .restore()
+                .map_err(|e| KodError::Internal(format!("Failed to restore terminal: {e}")))?;
+        }
+        tuvix::runtime::try_restore_global()
+            .map_err(|e| KodError::Internal(format!("Failed to restore terminal: {e}")))?;
+        Ok(())
+    }
+
+    /// Re-enter the TUI after `suspend_terminal`: fresh runner via
+    /// `init_terminal_inner`, then a full repaint. Does NOT restart
+    /// the input loop — it keeps running across suspend/resume.
+    fn resume_terminal(&mut self) -> Result<()> {
+        self.init_terminal_inner()?;
+        self.force_repaint();
         Ok(())
     }
 
@@ -729,24 +855,17 @@ impl TuiLoop {
 
         self.event_handler.stop();
 
-        if let Some(terminal) = &mut self.terminal {
-            terminal
-                .show_cursor()
-                .map_err(|e| KodError::Internal(format!("Failed to show cursor: {e}")))?;
+        // Unwind the runner first (input modes off in LIFO order,
+        // cursor shown), then the global state (raw mode off,
+        // alternate screen left). `restore()` is idempotent and also
+        // runs on drop, so a double restore is a no-op.
+        if let Some(mut runner) = self.terminal.take() {
+            runner
+                .restore()
+                .map_err(|e| KodError::Internal(format!("Failed to restore terminal: {e}")))?;
         }
-
-        crossterm::execute!(
-            std::io::stdout(),
-            crossterm::event::DisableBracketedPaste,
-            crossterm::event::DisableMouseCapture,
-            crossterm::terminal::LeaveAlternateScreen,
-        )
-        .map_err(|e| KodError::Internal(format!("Failed to leave alternate screen: {e}")))?;
-
-        crossterm::terminal::disable_raw_mode()
-            .map_err(|e| KodError::Internal(format!("Failed to disable raw mode: {e}")))?;
-
-        self.terminal = None;
+        tuvix::runtime::try_restore_global()
+            .map_err(|e| KodError::Internal(format!("Failed to leave alternate screen: {e}")))?;
 
         // Drop the presence marker on the clean-exit path. A SIGKILL
         // skips this, which is exactly the case `presence::list`'s
@@ -780,15 +899,13 @@ impl TuiLoop {
                 // the panic hook only disabled mouse + alternate
                 // screen. After a panic the user's shell then showed
                 // literal `ESC[200~` sequences from any paste (older
-                // terminals/printers echoed them). Disable it here so
-                // the panic path is symmetric with the normal restore.
-                let _ = crossterm::execute!(
-                    std::io::stdout(),
-                    crossterm::terminal::LeaveAlternateScreen,
-                    crossterm::event::DisableMouseCapture,
-                    crossterm::event::DisableBracketedPaste,
-                );
-                let _ = crossterm::terminal::disable_raw_mode();
+                // terminals/printers echoed them). `try_restore_global`
+                // disables raw mode, leaves the alternate screen and
+                // writes the panic-restore spec's disable sequences
+                // (mouse capture + bracketed paste, published by
+                // `init_terminal_inner`), so the panic path is
+                // symmetric with the normal restore.
+                let _ = tuvix::runtime::try_restore_global();
                 (*default_hook)(info);
             })
         });
@@ -844,13 +961,7 @@ impl TuiLoop {
                     _ = hup.recv() => {}
                 }
                 kod_types::term::set_tui_active(false);
-                let _ = crossterm::execute!(
-                    std::io::stdout(),
-                    crossterm::event::DisableBracketedPaste,
-                    crossterm::event::DisableMouseCapture,
-                    crossterm::terminal::LeaveAlternateScreen,
-                );
-                let _ = crossterm::terminal::disable_raw_mode();
+                let _ = tuvix::runtime::try_restore_global();
                 std::process::exit(143);
             });
         }
@@ -873,7 +984,7 @@ impl TuiLoop {
         }
 
         // Persist the chat for the next session. Save before restoring
-        // the terminal so a crossterm error cannot lose the chat; the
+        // the terminal so a terminal error cannot lose the chat; the
         // save itself is best-effort (see KodApp::save_session).
         self.app.save_session();
 
@@ -883,8 +994,8 @@ impl TuiLoop {
         std::panic::set_hook(default_hook);
 
         // Bug-hunt: `restore_terminal` returns a Result because any of
-        // its three crossterm calls — show_cursor, LeaveAlternateScreen,
-        // disable_raw_mode — can fail. The pre-fix shape dropped that
+        // its steps — runner restore, global restore (LeaveAlternateScreen,
+        // disable_raw_mode) — can fail. The pre-fix shape dropped that
         // failure, which is the worst possible case: the process then
         // exits with the user's terminal still in raw mode and the
         // alternate screen still active, and every subsequent shell
@@ -979,83 +1090,86 @@ impl TuiLoop {
     }
 
     /// Render the UI: header / chat / completions / status / input(bottom)
+    ///
+    /// The frame is cancellable and persistent: a fresh
+    /// [`CancellationToken`] is minted per frame and the pass runs
+    /// through `draw_persistent_cancellable`, so a token cancelled
+    /// mid-paint (generation aborted, quit) discards the frame instead
+    /// of committing a stale one. A cancelled frame is not an error —
+    /// the next tick repaints.
+    ///
+    /// Region gating: the chat widget is skipped when its fingerprint
+    /// (`crate::ui::chat_fingerprint`) matches the last committed
+    /// frame — the persistent DOM already shows those cells, and the
+    /// previous frame's hit map stays valid. Header / status / input /
+    /// completions / overlays repaint every frame: together they are
+    /// ~40 µs and their inputs (spinner, elapsed label, input text)
+    /// change too often to fingerprint safely. Only a committed frame
+    /// that painted the chat updates `last_chat_fp`; a cancelled frame
+    /// leaves it, so the next tick repaints the chat. The hardware
+    /// cursor is hidden and the input widget draws its own inline
+    /// caret every frame, so a skipped chat paint cannot strand a
+    /// cursor.
     fn render(&mut self) -> Result<()> {
-        if let Some(terminal) = &mut self.terminal {
-            terminal
-                .draw(|f| {
+        if let Some(runner) = &mut self.terminal {
+            // Live backend size (what the draw's autoresize will use).
+            // A resize landing between this query and the draw leaves
+            // at most one stale chat frame: the next tick's fingerprint
+            // carries the new area and repaints.
+            let size = runner.terminal().size().map_err(|e| {
+                KodError::Internal(format!("Failed to query terminal size: {e}"))
+            })?;
+            let areas = layout_areas(Rect::from_size(size), &self.app);
+            let fp = crate::ui::chat_fingerprint::chat_fingerprint(
+                &self.app,
+                areas.chat,
+                overlay_bits(&self.app),
+            );
+            let paint_chat = self.last_chat_fp != Some(fp);
+            if paint_chat {
+                self.hit_map = HitMap::new();
+            }
+            let token = CancellationToken::new();
+            self.render_token = token.clone();
+            let outcome = runner.draw_persistent_cancellable(&token, |f| {
                     let size = f.area();
+                    let areas = layout_areas(size, &self.app);
 
-                    let popup_height: u16 = if self.app.show_completions() {
-                        CompletionsWidget::height(&self.app)
-                    } else {
-                        0
-                    };
-                    // The input box grows with wrapped content and
-                    // collapsed paste chips (clamped). Width-aware: a
-                    // 300-char line wraps to several rows.
-                    let input_height: u16 = self.app.input_height_rows(size.width);
-
-                    // NOTE: errors are NOT given a layout row here. They
-                    // live only in the chat scroll view (see
-                    // `fail_generation`, which pushes the friendly error
-                    // as a system message and pins the viewport to the
-                    // bottom). A dedicated error strip directly above
-                    // the input reads as part of the input and — on
-                    // short terminals — steals the input's space, so it
-                    // was removed.
-                    let rows = if popup_height > 0 {
-                        vec![
-                            Constraint::Length(1),
-                            Constraint::Min(1),
-                            Constraint::Length(popup_height),
-                            Constraint::Length(1),
-                            Constraint::Length(input_height),
-                        ]
-                    } else {
-                        vec![
-                            Constraint::Length(1),
-                            Constraint::Min(1),
-                            Constraint::Length(1),
-                            Constraint::Length(input_height),
-                        ]
-                    };
-                    let chunks = Layout::default()
-                        .direction(Direction::Vertical)
-                        .constraints(rows)
-                        .split(size);
-
-                    let (chat_idx, input_idx, popup_idx) = if popup_height > 0 {
-                        (1usize, 4usize, Some(2usize))
-                    } else {
-                        (1usize, 3usize, None)
-                    };
-                    let status_idx = input_idx - 1;
-
-                    HeaderWidget::new().render(&self.app, chunks[0], f.buffer_mut());
+                    HeaderWidget::new().render(&self.app, areas.header, f.buffer);
 
                     if *self.app.mode() == AppMode::AgentPanel {
-                        let cols = Layout::default()
-                            .direction(Direction::Horizontal)
-                            .constraints([Constraint::Percentage(70), Constraint::Percentage(30)])
-                            .split(chunks[chat_idx]);
-                        ChatWidget::new().render(&self.app, cols[0], f.buffer_mut());
-                        AgentPanelWidget::new().render(&self.app, cols[1], f.buffer_mut());
-                    } else {
-                        ChatWidget::new().render(&self.app, chunks[chat_idx], f.buffer_mut());
+                        if paint_chat {
+                            ChatWidget::new().render_with_hits(
+                                &self.app,
+                                areas.chat,
+                                f.buffer,
+                                &mut self.hit_map,
+                            );
+                        }
+                        if let Some(panel) = areas.agent_panel {
+                            AgentPanelWidget::new().render(&self.app, panel, f.buffer);
+                        }
+                    } else if paint_chat {
+                        ChatWidget::new().render_with_hits(
+                            &self.app,
+                            areas.chat,
+                            f.buffer,
+                            &mut self.hit_map,
+                        );
                     }
 
-                    if let Some(popup) = popup_idx {
-                        CompletionsWidget::new().render(&self.app, chunks[popup], f.buffer_mut());
+                    if let Some(popup) = areas.completions {
+                        CompletionsWidget::new().render(&self.app, popup, f.buffer);
                     }
 
-                    StatusWidget::new().render(&self.app, chunks[status_idx], f.buffer_mut());
-                    InputWidget::new().render(&self.app, chunks[input_idx], f.buffer_mut());
+                    StatusWidget::new().render(&self.app, areas.status, f.buffer);
+                    InputWidget::new().render(&self.app, areas.input, f.buffer);
 
                     if self.app.show_help() {
-                        HelpWidget::new().render(&self.app, size, f.buffer_mut());
+                        HelpWidget::new().render(&self.app, size, f.buffer);
                     }
                     if self.app.is_approving() {
-                        ApprovalWidget::new().render(&self.app, size, f.buffer_mut());
+                        ApprovalWidget::new().render(&self.app, size, f.buffer);
                     }
                     if crate::ui::PaletteWidget::should_show(&self.app) {
                         // M-46: clamp the height to the space below y+2,
@@ -1066,17 +1180,44 @@ impl TuiLoop {
                         let w = (64u16).min(size.width);
                         let x = size.x + size.width.saturating_sub(w) / 2;
                         let y = size.y + 2;
-                        let area = ratatui::layout::Rect::new(x, y, w, h);
-                        crate::ui::PaletteWidget::new().render(&self.app, area, f.buffer_mut());
+                        let area = Rect::new(x, y, w, h);
+                        crate::ui::PaletteWidget::new().render(&self.app, area, f.buffer);
                     }
                     if self.app.is_asking() {
-                        QuestionWidget::new().render(&self.app, size, f.buffer_mut());
+                        QuestionWidget::new().render(&self.app, size, f.buffer);
                     }
                 })
                 .map_err(|e| KodError::Internal(format!("Failed to draw: {e}")))?;
+            if outcome.is_cancelled() {
+                tracing::debug!("render frame cancelled; next tick repaints");
+            } else if paint_chat {
+                // Committed: the DOM now shows this fingerprint.
+                self.last_chat_fp = Some(fp);
+            }
         }
 
         Ok(())
+    }
+
+    /// Handle a left-button press: resolve the cell through the
+    /// frame's [`HitMap`] (rebuilt by `render()` from what was
+    /// actually painted) and dispatch on the region.
+    ///
+    /// A pill click toggles the newest activity group's trace drawer
+    /// (the `o` key does the same); clicks outside any registered
+    /// region are ignored. Per-pill selection on click is deliberately
+    /// not done here — there is no app API to select a pill by absolute
+    /// index, only `step_newest_activity_pill` by delta — that belongs
+    /// to the later activity-rail redesign.
+    fn handle_mouse_click(&mut self, column: u16, row: u16) {
+        let Some(hit) = self.hit_map.hit_test(Position::new(column, row)) else {
+            return;
+        };
+        match hit.id {
+            HitRegion::ActivityPill(_index) => {
+                self.app.toggle_newest_activity_group();
+            }
+        }
     }
 
     /// Handle a single event
@@ -1108,11 +1249,14 @@ impl TuiLoop {
             }
             Event::Resize(w, h) => {
                 tracing::debug!("Terminal resized to {}x{}", w, h);
-                // ratatui rebuilds the buffer for the new size, but
+                // tuvix rebuilds the buffer for the new size, but
                 // stale cells from the old frame can survive the
                 // diff-based redraw. Force a full repaint so a resize
                 // never leaves ghosts.
                 self.force_repaint();
+            }
+            Event::MouseClick { column, row } => {
+                self.handle_mouse_click(column, row);
             }
             Event::ResponseChunk(chunk) => {
                 self.app.add_response_chunk(&chunk);
@@ -1921,7 +2065,10 @@ impl TuiLoop {
                         .process_goal_streaming_with_budget(&input, &g, b, &chunk_tx)
                         .await
                 }
-                None => engine.process_streaming(&input, &chunk_tx).await,
+                None => {
+                    let r = engine.process_streaming(&input, &chunk_tx).await;
+                    r
+                }
             };
             drop(chunk_tx);
             let _ = pump.await;
@@ -2228,6 +2375,9 @@ impl TuiLoop {
     /// engine, and settle the UI. No-op when nothing is running.
     /// Esc / Ctrl+C / `/cancel` all land here.
     pub fn cancel_generation(&mut self) {
+        // The in-flight frame (if any) is stale: abandon it rather
+        // than committing a frame for a cancelled generation.
+        self.render_token.cancel();
         if !self.app.is_generating() {
             return;
         }
@@ -6366,6 +6516,9 @@ impl TuiLoop {
                 self.retry_generation().await?;
             }
             KeyCode::Char('o') => {
+            if self.app.toggle_newest_activity_group() {
+                return Ok(());
+            }
                 if self.app.expand_newest_tool() {
                     self.app.push_system_message("Expanded newest tool output.");
                 }
@@ -6379,12 +6532,20 @@ impl TuiLoop {
                 // Shift+↑/↓ instead. Keyboard scroll works in both
                 // modes; `y` / `/copy` copies the last reply without
                 // any selection.
-                use crossterm::execute;
                 self.mouse_captured = !self.mouse_captured;
-                let result = if self.mouse_captured {
-                    execute!(std::io::stdout(), crossterm::event::EnableMouseCapture)
-                } else {
-                    execute!(std::io::stdout(), crossterm::event::DisableMouseCapture)
+                // MouseCapture is pushed last in `init_terminal_inner`
+                // so it sits on top of the input stack: popping once
+                // removes exactly it, pushing restores it. With no
+                // terminal (tests) there is nothing to toggle.
+                let result = match &mut self.terminal {
+                    Some(runner) => {
+                        if self.mouse_captured {
+                            runner.push_input_mode(TuvixInputMode::MouseCapture)
+                        } else {
+                            runner.pop_input_mode().map(|_| ())
+                        }
+                    }
+                    None => Ok(()),
                 };
                 match result {
                     Ok(()) => {
@@ -8224,12 +8385,26 @@ mod tests {
             .filter(|e| e.status == crate::app::ToolStatus::Running)
             .count();
         assert_eq!(running, 0, "header must match the running entry");
-        let last = tui.app().messages().last().unwrap();
-        assert!(
-            last.content.contains("execute_command"),
-            "got: {}",
-            last.content
+        // The completed row lives in the activity group behind the
+        // Tool message (message content is only the rev token): the
+        // header must have resolved the running entry.
+        let steps = tool_steps(&tui);
+        assert_eq!(steps.len(), 1);
+        assert_eq!(
+            step_command(&steps[0]),
+            "execute_command command=cargo test"
         );
+        assert_eq!(steps[0].output, "ok");
+        assert_eq!(
+            steps[0].status,
+            crate::app::activity::ActivityStatus::Completed
+        );
+        // And the user sees the command: the rail renders the
+        // `cargo test` call as "Cargo: cargo test".
+        expand_newest_rail(&mut tui);
+        let text = rendered_chat(&tui);
+        assert!(text.contains("cargo test"), "got: {text}");
+        assert!(text.contains("ok"), "got: {text}");
     }
 
     #[tokio::test]
@@ -8250,14 +8425,16 @@ mod tests {
         })
         .await
         .unwrap();
-        let row = tui
-            .app()
-            .messages()
-            .iter()
-            .rev()
-            .find(|m| m.content.contains("execute_command"))
-            .unwrap();
-        assert!(row.content.contains("1.3s"), "got: {}", row.content);
+        // The row is the activity group behind the Tool message; its
+        // step carries the stamped wall time (1340 ms renders as 1.3s).
+        let steps = tool_steps(&tui);
+        assert_eq!(steps.len(), 1);
+        assert_eq!(steps[0].duration_ms, Some(1340));
+        assert_eq!(steps[0].output, "ok");
+        expand_newest_rail(&mut tui);
+        let text = rendered_chat(&tui);
+        assert!(text.contains("1.3s"), "got: {text}");
+        assert!(text.contains("ok"), "got: {text}");
         // Task-end fallback arrives after: it must not strip the duration.
         tui.handle_event(Event::ToolCompleted {
             id: String::new(),
@@ -8266,15 +8443,13 @@ mod tests {
         })
         .await
         .unwrap();
-        let row = tui
-            .app()
-            .messages()
-            .iter()
-            .rev()
-            .find(|m| m.content.contains("execute_command"))
-            .unwrap();
-        assert!(row.content.contains("1.3s"), "got: {}", row.content);
-        assert!(row.content.contains("ok"), "got: {}", row.content);
+        let steps = tool_steps(&tui);
+        assert_eq!(steps.len(), 1, "fallback must not append a duplicate row");
+        assert_eq!(steps[0].duration_ms, Some(1340));
+        assert_eq!(steps[0].output, "ok");
+        let text = rendered_chat(&tui);
+        assert!(text.contains("1.3s"), "got: {text}");
+        assert!(text.contains("ok"), "got: {text}");
         let running = tui
             .app()
             .tool_executions()
@@ -8538,8 +8713,31 @@ mod tests {
             .collect();
         assert_eq!(bodies.len(), 3, "bubble/tool/bubble, got: {bodies:?}");
         assert!(bodies[0].contains("before text"), "got: {bodies:?}");
-        assert!(bodies[1].contains("read_file"), "got: {bodies:?}");
+        // The middle message is the tool row: its content is the
+        // activity-rev token, so the "read_file" check reads the group
+        // behind it instead of the raw content.
+        assert_eq!(
+            tui.app().messages()[1].role,
+            kod_types::MessageRole::Tool,
+            "got: {bodies:?}"
+        );
+        let steps = tool_steps(&tui);
+        assert_eq!(steps.len(), 1);
+        assert_eq!(step_command(&steps[0]), "read_file path=main.rs");
+        assert_eq!(steps[0].output, "12 lines");
         assert!(bodies[2].contains("after text"), "got: {bodies:?}");
+        // And the user sees each part exactly once: the task-end
+        // fallback must not reprint the flushed text.
+        expand_newest_rail(&mut tui);
+        let text = rendered_chat(&tui);
+        assert!(text.contains("before text"), "got: {text}");
+        assert!(text.contains("Reading main.rs"), "got: {text}");
+        assert!(text.contains("after text"), "got: {text}");
+        assert_eq!(
+            text.matches("before text").count(),
+            1,
+            "flushed text reprinted: {text}"
+        );
     }
 
     #[tokio::test]
@@ -8560,7 +8758,17 @@ mod tests {
         // row streams live right below it.
         assert_eq!(tui.app().messages().len(), 2);
         assert!(tui.app().messages()[0].content.contains("before text"));
-        assert!(tui.app().messages()[1].content.contains("read_file"));
+        assert_eq!(
+            tui.app().messages()[1].role,
+            kod_types::MessageRole::Tool
+        );
+        let steps = tool_steps(&tui);
+        assert_eq!(steps.len(), 1);
+        assert_eq!(step_command(&steps[0]), "read_file");
+        assert_eq!(
+            steps[0].status,
+            crate::app::activity::ActivityStatus::Running
+        );
         assert!(tui.app().current_response().is_empty());
         tui.handle_event(Event::ToolCompleted {
             id: String::new(),
@@ -8583,8 +8791,20 @@ mod tests {
             .collect();
         assert_eq!(bodies.len(), 3, "bubble/tool/bubble, got: {bodies:?}");
         assert!(bodies[0].contains("before text"), "got: {bodies:?}");
-        assert!(bodies[1].contains("read_file"), "got: {bodies:?}");
+        assert_eq!(
+            tui.app().messages()[1].role,
+            kod_types::MessageRole::Tool,
+            "got: {bodies:?}"
+        );
+        let steps = tool_steps(&tui);
+        assert_eq!(steps.len(), 1);
+        assert_eq!(step_command(&steps[0]), "read_file path=main.rs");
+        assert_eq!(steps[0].output, "12 lines");
         assert!(bodies[2].contains("after text"), "got: {bodies:?}");
+        let text = rendered_chat(&tui);
+        assert!(text.contains("before text"), "got: {text}");
+        assert!(text.contains("Reading main.rs"), "got: {text}");
+        assert!(text.contains("after text"), "got: {text}");
     }
 
     #[test]
@@ -8632,6 +8852,89 @@ mod tests {
     }
 }
 
+/// Test-only helpers for the tool-row tests below.
+///
+/// Tool rows are stored as activity-rev tokens (`[activity:N:...]|...`)
+/// in `Message.content`; the human-readable data (header, result,
+/// duration) lives in the `TurnActivityGroup` behind the message and
+/// is rendered by `ChatWidget`. The tests therefore assert on the
+/// group state and on the rendered chat text, not on the raw token.
+#[allow(dead_code)]
+fn tool_steps(tui: &TuiLoop) -> Vec<crate::app::activity::ActivityStep> {
+    let msg = tui
+        .app()
+        .messages()
+        .iter()
+        .rev()
+        .find(|m| m.role == kod_types::MessageRole::Tool)
+        .expect("expected a Tool message");
+    tui.app()
+        .activity_group(&msg.id)
+        .expect("expected an activity group behind the Tool message")
+        .steps
+        .clone()
+}
+
+/// Steps of every activity group behind the Tool messages, in
+/// message order. Needed when several calls opened their own group
+/// (e.g. parallel calls with empty ids).
+#[allow(dead_code)]
+fn all_tool_steps(tui: &TuiLoop) -> Vec<crate::app::activity::ActivityStep> {
+    tui.app()
+        .messages()
+        .iter()
+        .filter(|m| m.role == kod_types::MessageRole::Tool)
+        .filter_map(|m| tui.app().activity_group(&m.id))
+        .flat_map(|g| g.steps.iter().cloned())
+        .collect()
+}
+
+#[allow(dead_code)]
+fn step_command(step: &crate::app::activity::ActivityStep) -> &str {
+    match &step.kind {
+        crate::app::activity::ActivityKind::Tool {
+            command_or_path, ..
+        } => command_or_path,
+        crate::app::activity::ActivityKind::Thinking => "<thinking>",
+    }
+}
+
+/// Expand the newest activity rail if it is collapsed, so the
+/// per-step trace (labels, durations, step output) is rendered.
+#[allow(dead_code)]
+fn expand_newest_rail(tui: &mut TuiLoop) {
+    let msg_id = tui
+        .app()
+        .messages()
+        .iter()
+        .rev()
+        .find(|m| m.role == kod_types::MessageRole::Tool)
+        .expect("expected a Tool message")
+        .id
+        .clone();
+    let expanded = tui
+        .app()
+        .activity_group(&msg_id)
+        .map(|g| g.expanded)
+        .unwrap_or(false);
+    if !expanded {
+        assert!(
+            tui.app_mut().toggle_newest_activity_group(),
+            "expected a rail to expand"
+        );
+    }
+}
+
+/// Render the chat transcript to plain text, exactly as the user
+/// sees it (activity rail included), for content assertions.
+#[allow(dead_code)]
+fn rendered_chat(tui: &TuiLoop) -> String {
+    let area = tuvix::geometry::Rect::new(0, 0, 100, 40);
+    let mut buf = tuvix::buffer::Buffer::empty(area);
+    ChatWidget::new().render(tui.app(), area, &mut buf);
+    buf.content.iter().map(|c| c.symbol.to_string()).collect()
+}
+
 /// Coverage for the slash-command dispatch arms in
 /// `TuiLoop::handle_command`. The existing `mod tests` covers a
 /// subset (check / map / grep / export-html / handoff / policy /
@@ -8670,11 +8973,15 @@ async fn tool_error_is_displayed_once_not_duplicated_as_a_system_line() {
     })
     .await
     .unwrap();
-    let rows_with_error = tui
-        .app()
-        .messages()
+    let steps = tool_steps(&tui);
+    assert_eq!(steps.len(), 1);
+    assert_eq!(
+        steps[0].status,
+        crate::app::activity::ActivityStatus::Failed
+    );
+    let rows_with_error = steps
         .iter()
-        .filter(|m| m.content.contains("exit status 1"))
+        .filter(|s| s.output.contains("exit status 1"))
         .count();
     assert_eq!(rows_with_error, 1, "one row carries the error, not two");
     assert!(
@@ -8683,6 +8990,14 @@ async fn tool_error_is_displayed_once_not_duplicated_as_a_system_line() {
             .iter()
             .all(|m| { !m.content.starts_with("Tool `execute_command` failed") }),
         "the legacy duplicate system line must be gone",
+    );
+    // The failed row auto-expands, so the user sees the error exactly
+    // once in the rendered chat.
+    let text = rendered_chat(&tui);
+    assert_eq!(
+        text.matches("exit status 1").count(),
+        1,
+        "error shown more than once: {text}"
     );
 }
 
@@ -8755,13 +9070,31 @@ async fn parallel_tool_calls_fill_their_own_rows() {
         .filter(|m| m.role == kod_types::MessageRole::Tool)
         .map(|m| m.content.as_str())
         .collect();
+    // Empty-id calls each open their own activity group (one rail per
+    // call), so the two parallel calls land in two rows — each with
+    // its own step, result and duration.
     assert_eq!(tools.len(), 2, "two calls, two rows: {tools:?}");
-    let a = tools.iter().find(|t| t.contains("path=a.rs")).unwrap();
-    let b = tools.iter().find(|t| t.contains("path=b.rs")).unwrap();
-    assert!(a.contains("a body"), "row a carries result a: {a}");
-    assert!(b.contains("b body"), "row b carries result b: {b}");
-    assert!(a.contains("· 7ms"), "durations land on their own row: {a}");
-    assert!(b.contains("· 5ms"), "durations land on their own row: {b}");
+    let steps = all_tool_steps(&tui);
+    assert_eq!(steps.len(), 2, "two calls, two steps");
+    let a = steps
+        .iter()
+        .find(|s| step_command(s).contains("path=a.rs"))
+        .expect("row a");
+    let b = steps
+        .iter()
+        .find(|s| step_command(s).contains("path=b.rs"))
+        .expect("row b");
+    assert_eq!(a.output, "a body", "row a carries result a");
+    assert_eq!(b.output, "b body", "row b carries result b");
+    assert_eq!(a.duration_ms, Some(7));
+    assert_eq!(b.duration_ms, Some(5));
+    // The rendered chat shows both rows with their own label and
+    // duration (each collapsed header carries its step's duration).
+    let text = rendered_chat(&tui);
+    assert!(text.contains("Reading a.rs"), "got: {text}");
+    assert!(text.contains("Reading b.rs"), "got: {text}");
+    assert!(text.contains("· 7ms"), "durations land on their own row: {text}");
+    assert!(text.contains("· 5ms"), "durations land on their own row: {text}");
 }
 
 #[tokio::test]
@@ -8799,11 +9132,19 @@ async fn task_end_fallback_after_live_done_marker_is_a_noop() {
         .map(|m| m.content.as_str())
         .collect();
     assert_eq!(tools.len(), 1, "no duplicate row: {tools:?}");
-    assert!(
-        tools[0].contains("live"),
-        "the timed live row is kept: {tools:?}",
+    let steps = tool_steps(&tui);
+    assert_eq!(steps.len(), 1);
+    assert_eq!(steps[0].output, "live", "the timed live row is kept");
+    assert_eq!(steps[0].duration_ms, Some(9));
+    assert_eq!(
+        steps[0].status,
+        crate::app::activity::ActivityStatus::Completed
     );
-    assert!(!tools[0].contains("fallback"));
+    // The rendered row still shows the live result, not the fallback.
+    expand_newest_rail(&mut tui);
+    let text = rendered_chat(&tui);
+    assert!(text.contains("live"), "got: {text}");
+    assert!(!text.contains("fallback"), "got: {text}");
 }
 
 #[tokio::test]
@@ -8830,7 +9171,17 @@ async fn legacy_no_id_calls_still_complete_through_the_heuristic_path() {
         .map(|m| m.content.as_str())
         .collect();
     assert_eq!(tools.len(), 1);
-    assert!(tools[0].contains("ok"));
+    let steps = tool_steps(&tui);
+    assert_eq!(steps.len(), 1);
+    assert_eq!(step_command(&steps[0]), "read_file");
+    assert_eq!(steps[0].output, "ok");
+    assert_eq!(
+        steps[0].status,
+        crate::app::activity::ActivityStatus::Completed
+    );
+    expand_newest_rail(&mut tui);
+    let text = rendered_chat(&tui);
+    assert!(text.contains("ok"), "got: {text}");
 }
 
 #[tokio::test]

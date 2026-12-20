@@ -5,11 +5,11 @@
 //! near-limit warning, and the active theme name.
 
 use crate::app::KodApp;
-use ratatui::buffer::Buffer;
-use ratatui::layout::Rect;
-use ratatui::style::{Color, Modifier, Style};
-use ratatui::text::{Line, Span};
-use ratatui::widgets::Widget;
+use tuvix::Paragraph;
+use tuvix::buffer::Buffer;
+use tuvix::geometry::Rect;
+use tuvix::style::{Color, Modifier, Style};
+use tuvix::text::{Line, Span};
 
 /// Widget for the application header, displayed at the top of the terminal
 pub struct HeaderWidget;
@@ -25,7 +25,8 @@ impl HeaderWidget {
     pub fn render(&self, app: &KodApp, area: Rect, buf: &mut Buffer) {
         let theme = app.theme();
         let title_style = Style::default()
-            .fg(theme.accent)
+            .fg(Color::White)
+            .bg(theme.accent)
             .add_modifier(Modifier::BOLD);
         let dim = Style::default().fg(theme.dim);
 
@@ -136,8 +137,10 @@ impl HeaderWidget {
             spans.push(Span::styled(label, style));
         }
 
-        let line = Line::from(spans);
-        Widget::render(line, area, buf);
+        let line = Line::from_spans(spans);
+        // Tuvix has no `Widget` impl for `Line`; a single-line
+        // `Paragraph` paints it identically.
+        Paragraph::new(line).render(area, buf);
     }
 }
 

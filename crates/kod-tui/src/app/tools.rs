@@ -5,14 +5,13 @@
 //! the expand/collapse state that decides whether its body is shown.
 //!
 //! Call-id keyed: the engine threads the provider's tool-call id through
-//! every marker (protocol v2); this module registers each live row under
-//! its call id so parallel calls fill *their own* rows. A call with no
-//! provider id (`""`) falls back to the pre-v2 text heuristics.
+//! every marker (protocol v2). The live path delegates to the
+//! activity-group API (`start_activity_tool` / `update_activity_tool_args`
+//! / `finish_activity_tool` in `activity.rs`), which owns the rendered
+//! rows; this module keeps the `tool_executions` ledger (`/stats`) and
+//! the `completed_calls` idempotency set.
 
-use super::{
-    GenPhase, KodApp, Message, MessageId, MessageMetadata, MessageRole, ToolExecution, ToolStatus,
-    Utc,
-};
+use super::{GenPhase, KodApp, MessageId, MessageRole, ToolExecution, ToolStatus};
 
 impl KodApp {
     /// Bound on `tool_executions`. A long session can mint hundreds
@@ -48,7 +47,7 @@ impl KodApp {
     /// cap is reached. A still-Running entry in the eviction window
     /// is settled first (`Failed` with a "evicted" note) so the
     /// running-tool counter stays accurate.
-    fn push_tool_execution(&mut self, execution: ToolExecution) {
+    pub(super) fn push_tool_execution(&mut self, execution: ToolExecution) {
         if self.tool_executions.len() >= Self::TOOL_EXECUTIONS_CAP {
             // Find the oldest non-Running entry to evict. If every
             // entry is Running (pathological), evict the oldest
@@ -86,148 +85,37 @@ impl KodApp {
     /// more than one call is in flight.
     #[must_use]
     pub fn running_tool_count(&self) -> usize {
-        self.messages
+        let grouped: usize = self
+            .activity_groups
+            .values()
+            .map(super::activity::TurnActivityGroup::running_count)
+            .sum();
+        let legacy = self
+            .messages
             .iter()
             .filter(|m| {
-                m.role == MessageRole::Tool
+                !self.activity_groups.contains_key(&m.id)
+                    && m.role == MessageRole::Tool
                     && m.content.split_once('\n').map_or("", |x| x.1).trim()
                         == Self::LIVE_TOOL_BODY_PLACEHOLDER
             })
-            .count()
+            .count();
+        grouped + legacy
     }
 
     /// Record the start of a tool execution.
     pub fn start_tool_execution(&mut self, id: &str, tool_name: &str) {
-        // Repeat start for a call we already finished (duplicated marker,
-        // engine round restart): never spawn a second row, and never
-        // resurrect "running…" state for a settled call.
-        if !id.is_empty() {
-            if self.completed_calls.contains(id) {
-                return;
-            }
-            if let Some(msg_id) = self.tool_rows_by_call.get(id).cloned() {
-                self.refresh_tool_row_header(&msg_id, tool_name);
-                self.current_tool = Some(tool_name.to_string());
-                self.set_phase(GenPhase::ExecutingTool(tool_name.to_string()));
-                return;
-            }
+        if !id.is_empty() && self.completed_calls.contains(id) {
+            return;
         }
-
-        self.current_tool = Some(tool_name.to_string());
-        self.set_phase(GenPhase::ExecutingTool(tool_name.to_string()));
-
-        self.push_tool_execution(ToolExecution {
-            tool_name: tool_name.to_string(),
-            status: ToolStatus::Running,
-            start_time: Utc::now(),
-            result: None,
-        });
-        // Stream the row live: it lands in position now with a running
-        // body, and completion fills that same row in — the call never
-        // arrives as a block at task end.
-        let msg = Message {
-            id: MessageId::new(),
-            role: MessageRole::Tool,
-            content: format!("[{tool_name}]\n{}", Self::LIVE_TOOL_BODY_PLACEHOLDER),
-            timestamp: Utc::now(),
-            metadata: MessageMetadata::default(),
-            sequence: 0,
-        };
-        let msg_id = msg.id.clone();
-        if !id.is_empty() {
-            self.tool_rows_by_call.insert(id.to_string(), msg_id);
-        }
-        self.add_message(msg);
-    }
-
-    /// Rewrite one registered row's header in place, keeping its body.
-    fn refresh_tool_row_header(&mut self, msg_id: &MessageId, header: &str) {
-        if let Some(m) = self.messages.iter_mut().find(|m| m.id == *msg_id) {
-            let body = m.content.split_once('\n').map_or_else(
-                || Self::LIVE_TOOL_BODY_PLACEHOLDER.to_string(),
-                |x| x.1.to_string(),
-            );
-            m.content = format!("[{header}]\n{body}");
-        }
-    }
-
-    /// Whether `m` (a tool row) matches `tool_name` by header text,
-    /// ignoring an optional ` · 1.3s` duration stamp. Used by the
-    /// empty-id legacy path: the engine may rewrite the header with a
-    /// duration (from the live done-marker) and the task-end fallback
-    /// then arrives with the bare name. Without the fuzzy match the
-    /// fallback would mint a second row.
-    fn tool_row_matches_header(m: &Message, tool_name: &str) -> bool {
-        if m.role != MessageRole::Tool {
-            return false;
-        }
-        let first = m.content.lines().next().unwrap_or("").trim();
-        let header = first
-            .strip_prefix('[')
-            .and_then(|s| s.strip_suffix(']'))
-            .unwrap_or(first);
-        let base = header.split(" \u{00b7} ").next().unwrap_or(header);
-        base == tool_name
-            || base.starts_with(&format!("{tool_name} "))
-            || tool_name.starts_with(&format!("{base} "))
-            || base.contains(tool_name)
-            || tool_name.contains(base)
-    }
-
-    /// Index of the most recent tool row still awaiting its result
-    /// (legacy path for calls whose provider sends no ids).
-    fn live_tool_msg(&self) -> Option<usize> {
-        self.messages.iter().rposition(|m| {
-            if m.role != MessageRole::Tool {
-                return false;
-            }
-            let body = m.content.split_once('\n').map_or("", |x| x.1).trim();
-            body == Self::LIVE_TOOL_BODY_PLACEHOLDER
-        })
-    }
-
-    /// Resolve the row a completion targets: the registered call row
-    /// first, then the newest live placeholder, then (legacy, empty-id
-    /// only) a header-prefix match.
-    fn resolve_tool_row(&mut self, id: &str, tool_name: &str) -> Option<MessageId> {
-        if !id.is_empty()
-            && let Some(msg_id) = self.tool_rows_by_call.remove(id)
-        {
-            return Some(msg_id);
-        }
-        if let Some(i) = self.live_tool_msg() {
-            return Some(self.messages[i].id.clone());
-        }
-        if id.is_empty()
-            && let Some(i) = self.messages.iter().rposition(|m| {
-                m.role == MessageRole::Tool && m.content.starts_with(&format!("[{tool_name}]"))
-            })
-        {
-            return Some(self.messages[i].id.clone());
-        }
-        None
+        self.start_activity_tool(id, tool_name);
     }
 
     /// Refresh the live "running …" line with a one-line excerpt of what
     /// the tool is actually doing (`execute_command cargo test …`).
     /// Arrives from the engine after the call's arguments are assembled.
     pub fn update_tool_status(&mut self, id: &str, display: &str) {
-        let display = display.trim();
-        if display.is_empty() {
-            return;
-        }
-        self.current_tool = Some(display.to_string());
-        self.set_phase(GenPhase::ExecutingTool(display.to_string()));
-        if let Some(msg_id) = self.tool_rows_by_call.get(id).cloned() {
-            self.refresh_tool_row_header(&msg_id, display);
-        } else if let Some(i) = self.live_tool_msg() {
-            let body = self.messages[i]
-                .content
-                .split_once('\n')
-                .map_or(Self::LIVE_TOOL_BODY_PLACEHOLDER, |x| x.1);
-            let body = body.to_string();
-            self.messages[i].content = format!("[{display}]\n{body}");
-        }
+        self.update_activity_tool_args(id, display);
     }
 
     /// Record a tool call completion.
@@ -250,28 +138,6 @@ impl KodApp {
         if !id.is_empty() && self.completed_calls.contains(id) {
             return;
         }
-        // Legacy (no provider id): the live done-marker already filled the
-        // row with a duration and the task-end fallback has no id to
-        // recognize it by. Match by header text instead — a completed row
-        // for the same tool name is the idempotency we want.
-        if id.is_empty()
-            && let Some(i) = self
-                .messages
-                .iter()
-                .rposition(|m| Self::tool_row_matches_header(m, tool_name))
-        {
-            let body = self.messages[i]
-                .content
-                .split_once('\n')
-                .map_or("", |x| x.1)
-                .trim();
-            if !body.is_empty() && body != Self::LIVE_TOOL_BODY_PLACEHOLDER {
-                return;
-            }
-        }
-
-        // Update the ledger entry for the running call so `/stats` reflects
-        // the completion.
         if let Some(execution) = self.tool_executions.iter_mut().rev().find(|e| {
             e.status == ToolStatus::Running
                 && (e.tool_name == tool_name
@@ -281,46 +147,13 @@ impl KodApp {
             execution.status = ToolStatus::Completed;
             execution.result = Some(result.to_string());
         }
-
-        let msg_id = self.resolve_tool_row(id, tool_name);
         self.current_tool = None;
         self.set_phase(GenPhase::Summarizing);
-
         let body = Self::trim_blank_lines(result);
-        let is_error = body.trim_start().starts_with("Error:");
-        let header = match duration_ms {
-            Some(ms) => format!("{tool_name} · {}", kod_core::engine::format_duration_ms(ms)),
-            None => tool_name.to_string(),
-        };
-        let content = format!("[{header}]\n{body}");
-
-        let msg_id = if let Some(msg_id) = msg_id {
-            if let Some(m) = self.messages.iter_mut().find(|m| m.id == msg_id) {
-                m.content = content;
-            }
-            msg_id
-        } else {
-            let msg = Message {
-                id: MessageId::new(),
-                role: MessageRole::Tool,
-                content,
-                timestamp: Utc::now(),
-                metadata: MessageMetadata::default(),
-                sequence: 0,
-            };
-            let msg_id = msg.id.clone();
-            self.add_message(msg);
-            msg_id
-        };
-
+        let failed = body.trim_start().starts_with("Error:");
+        self.finish_activity_tool(id, tool_name, &body, duration_ms, failed);
         if !id.is_empty() {
-            self.tool_rows_by_call.remove(id);
             self.record_completed_call(id);
-        }
-        // Errors must be unmistakable: auto-expand so the full message is
-        // visible and never hidden behind the preview cap.
-        if is_error {
-            self.expanded_tools.insert(msg_id);
         }
     }
 
@@ -328,21 +161,6 @@ impl KodApp {
     pub fn fail_tool_execution(&mut self, id: &str, tool_name: &str, error: &str) {
         if !id.is_empty() && self.completed_calls.contains(id) {
             return;
-        }
-        if id.is_empty()
-            && let Some(i) = self
-                .messages
-                .iter()
-                .rposition(|m| Self::tool_row_matches_header(m, tool_name))
-        {
-            let body = self.messages[i]
-                .content
-                .split_once('\n')
-                .map_or("", |x| x.1)
-                .trim();
-            if !body.is_empty() && body != Self::LIVE_TOOL_BODY_PLACEHOLDER {
-                return;
-            }
         }
         if let Some(execution) = self.tool_executions.iter_mut().rev().find(|e| {
             e.status == ToolStatus::Running
@@ -354,33 +172,11 @@ impl KodApp {
             execution.result = Some(error.to_string());
         }
         self.current_tool = None;
-
         let body = format!("Error: {}", error.trim());
-        let content = format!("[{tool_name}]\n{body}");
-        let msg_id = if let Some(msg_id) = self.resolve_tool_row(id, tool_name) {
-            if let Some(m) = self.messages.iter_mut().find(|m| m.id == msg_id) {
-                m.content = content;
-            }
-            msg_id
-        } else {
-            let msg = Message {
-                id: MessageId::new(),
-                role: MessageRole::Tool,
-                content,
-                timestamp: Utc::now(),
-                metadata: MessageMetadata::default(),
-                sequence: 0,
-            };
-            let msg_id = msg.id.clone();
-            self.add_message(msg);
-            msg_id
-        };
+        self.finish_activity_tool(id, tool_name, &body, None, true);
         if !id.is_empty() {
-            self.tool_rows_by_call.remove(id);
             self.record_completed_call(id);
         }
-        // Always expand errors — same rationale as complete_tool_execution.
-        self.expanded_tools.insert(msg_id);
     }
 
     /// Toggle expansion of a tool result.

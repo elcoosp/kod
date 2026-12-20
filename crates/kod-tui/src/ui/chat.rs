@@ -5,21 +5,75 @@
 //! replies — finished or still streaming — render inside a rounded border
 //! so live text never restyles or jumps when the response completes.
 
+use std::cell::RefCell;
+
+use crate::app::activity::TurnActivityGroup;
 use crate::app::{KodApp, Message};
 use crate::highlight;
 use crate::theme::Theme;
+use crate::ui::activity_rail::{HitRegion, pill_regions};
 use kod_types::MessageRole;
-use ratatui::buffer::Buffer;
-use ratatui::layout::Rect;
-use ratatui::style::{Color, Modifier, Style};
-use ratatui::text::Text;
-use ratatui::text::{Line, Span};
-use ratatui::widgets::{Paragraph, Widget, Wrap};
+use tuvix::buffer::Buffer;
+use tuvix::geometry::{Position, Rect};
+use tuvix::hit::HitMap;
+use tuvix::style::{Color, Modifier, Style};
+use tuvix::text::{Line, Span, Text};
+use tuvix::{Paragraph, ScrollState, Wrap, wrap_line};
 
 /// Tool body rows shown before collapsing to `… +N more lines (o expands)`.
 /// Errors bypass the cap entirely — see the auto-expand in
 /// `complete_tool_execution_with_duration`.
 pub const TOOL_DISPLAY_LINES: usize = 4;
+
+/// Wrapped display-row count of `lines` at `width`, using the same
+/// `tuvix::wrap_line` the `Paragraph` painter uses — so measurement and
+/// paint agree exactly.
+///
+/// tuvix has no `Paragraph::line_count` (ratatui 0.30 did); summing
+/// `wrap_line` per source line is its replacement. An empty source line
+/// counts as one display row, exactly as the painter renders it.
+fn paragraph_line_count(lines: &[Line], width: u16) -> usize {
+    lines
+        .iter()
+        .map(|l| {
+            let w = l.width();
+            if w > width {
+                return wrap_line(l, width, false).len();
+            }
+            if w == 0 {
+                // Empty source lines stay one display row.
+                return 1;
+            }
+            // Fits on one row: exactly one display line — unless the
+            // line is all spaces, which `wrap_line` drops to zero rows.
+            let has_non_space = l
+                .spans
+                .iter()
+                .flat_map(|s| s.content.chars())
+                .any(|c| c != ' ');
+            usize::from(has_non_space)
+        })
+        .sum()
+}
+
+/// Single-entry cache for the in-progress assistant block. The
+/// streaming body is framed up to 3x per frame (probe, total, paint)
+/// with identical inputs; the markdown parse is already cached in
+/// `KodApp::render_cache`, but the body deep-clone, the framing and
+/// the per-row `width()` passes were repeated each time. A hit
+/// returns the shared `Arc` instead of re-framing.
+struct StreamBlockEntry {
+    content_hash: u64,
+    width: usize,
+    accent: Color,
+    dim: Color,
+    duration: Option<String>,
+    block: std::sync::Arc<Vec<Line>>,
+}
+
+thread_local! {
+    static STREAM_BLOCK_CACHE: RefCell<Option<StreamBlockEntry>> = RefCell::new(None);
+}
 
 /// Widget for displaying chat messages
 pub struct ChatWidget;
@@ -39,7 +93,15 @@ impl ChatWidget {
         if app.search_query().is_some() || app.show_tools() || m.role != MessageRole::Tool {
             return false;
         }
+        if let Some(group) = app.activity_group(&m.id) {
+            return !group.has_error();
+        }
         let body = m.content.split_once('\n').map_or("", |x| x.1);
+        // A restored rev token lists per-step statuses; a Failed step
+        // means the rail has an error and must stay visible under `t`.
+        if m.content.starts_with("[activity:") && m.content.contains("Failed:") {
+            return false;
+        }
         !body.trim_start().starts_with("Error:")
     }
 
@@ -54,7 +116,7 @@ impl ChatWidget {
     /// word boundaries like the markdown path (`wrap_spans`); a word
     /// wider than the row (URLs, CJK runs without spaces) hard-breaks
     /// mid-word exactly like before. Tab characters wrap as spaces.
-    /// Pre-wrapped rows are all ≤ width, so Ratatui's `WordWrapper`
+    /// Pre-wrapped rows are all ≤ width, so tuvix's `wrap_line`
     /// passes them through unchanged — measurement and paint agree.
     fn wrap_text(s: &str, width: usize) -> Vec<String> {
         let width = width.max(1);
@@ -76,7 +138,7 @@ impl ChatWidget {
                 // A word wider than the whole row hard-breaks in place.
                 if ww > width {
                     for ch in word.chars() {
-                        let w = Span::raw(ch.to_string()).width().max(1);
+                        let w = Span::raw(ch.to_string()).width().max(1) as usize;
                         if *cur_w + w > width && !cur.is_empty() {
                             rows.push(std::mem::take(cur));
                             *cur_w = 0;
@@ -104,7 +166,7 @@ impl ChatWidget {
                     flush(&mut cur, &mut cur_w, &mut word, &mut word_w, &mut rows);
                 } else {
                     word.push(ch);
-                    word_w += Span::raw(ch.to_string()).width().max(1);
+                    word_w += Span::raw(ch.to_string()).width().max(1) as usize;
                 }
             }
             flush(&mut cur, &mut cur_w, &mut word, &mut word_w, &mut rows);
@@ -118,6 +180,57 @@ impl ChatWidget {
 
     /// Assistant reply block: rounded border, ` ai ` title, themed frame.
     /// Falls back to a plain header when the viewport is too narrow.
+    /// Framed assistant block, cached across the probe/total/paint
+    /// calls of one frame (and across frames while the inputs are
+    /// unchanged). Keyed on everything `assistant_block` reads:
+    /// content, width, the theme colours it uses, and the duration
+    /// caption. A miss only costs a re-frame.
+    fn assistant_block_cached(
+        content: &str,
+        width: usize,
+        style: Style,
+        app: &KodApp,
+        duration: Option<String>,
+    ) -> std::sync::Arc<Vec<Line>> {
+        let theme = app.theme();
+        let content_hash = crate::render_cache::hash_content(content);
+        let hit = STREAM_BLOCK_CACHE.with(|c| {
+            c.borrow().as_ref().and_then(|e| {
+                if e.content_hash == content_hash
+                    && e.width == width
+                    && e.accent == theme.accent
+                    && e.dim == theme.dim
+                    && e.duration == duration
+                {
+                    Some(std::sync::Arc::clone(&e.block))
+                } else {
+                    None
+                }
+            })
+        });
+        if let Some(block) = hit {
+            return block;
+        }
+        let block = std::sync::Arc::new(Self::assistant_block(
+            content,
+            width,
+            style,
+            app,
+            duration.clone(),
+        ));
+        STREAM_BLOCK_CACHE.with(|c| {
+            *c.borrow_mut() = Some(StreamBlockEntry {
+                content_hash,
+                width,
+                accent: theme.accent,
+                dim: theme.dim,
+                duration,
+                block: std::sync::Arc::clone(&block),
+            });
+        });
+        block
+    }
+
     /// Plain text — no markdown parsing. Long rows reflow mid-word exactly
     /// like `Paragraph` with `Wrap { trim: false }` so scroll math stays exact.
     ///
@@ -131,7 +244,7 @@ impl ChatWidget {
         _style: Style,
         app: &KodApp,
         duration: Option<String>,
-    ) -> Vec<Line<'static>> {
+    ) -> Vec<Line> {
         let theme = app.theme();
         let frame = Style::default().fg(theme.accent);
         let title_style = Style::default()
@@ -144,7 +257,7 @@ impl ChatWidget {
         // frame still reads as the reply's edge.
         let duration_row = || {
             duration.as_ref().map(|label| {
-                Line::from(vec![
+                Line::from_spans(vec![
                     Span::raw("  "),
                     Span::styled(
                         format!("took {label}"),
@@ -171,14 +284,14 @@ impl ChatWidget {
         // `assistant_block` returns `Vec<Line>`, not a slice; the
         // cache gives us a shared `Arc<Vec<Line>>` to build the framed
         // output from without copying the underlying spans.
-        let body: Vec<Line<'static>> = (*cached).clone();
+        let body: Vec<Line> = (*cached).clone();
 
         if width < 20 {
-            let mut lines = vec![Line::from(vec![Span::styled("ai ", title_style)])];
+            let mut lines = vec![Line::from_spans(vec![Span::styled("ai ", title_style)])];
             for row in body {
                 let mut spans = vec![Span::raw("  ")];
                 spans.extend(row.spans);
-                lines.push(Line::from(spans));
+                lines.push(Line::from_spans(spans));
             }
             if let Some(row) = duration_row() {
                 lines.push(row);
@@ -188,20 +301,20 @@ impl ChatWidget {
         let mut lines = Vec::new();
         // Top edge with embedded title: ╭─ ai ───…───╮
         let dashes = width.saturating_sub(7);
-        lines.push(Line::from(vec![
+        lines.push(Line::from_spans(vec![
             Span::styled("╭─", frame),
             Span::styled(" ai ", title_style),
             Span::styled("─".repeat(dashes) + "╮", frame),
         ]));
         for row in body {
-            let pad = inner.saturating_sub(row.width());
+            let pad = inner.saturating_sub(row.width() as usize);
             let mut spans = vec![Span::styled("│ ", frame)];
             spans.extend(row.spans);
             spans.push(Span::raw(" ".repeat(pad)));
             spans.push(Span::styled(" │", frame));
-            lines.push(Line::from(spans));
+            lines.push(Line::from_spans(spans));
         }
-        lines.push(Line::from(vec![Span::styled(
+        lines.push(Line::from_spans(vec![Span::styled(
             format!("╰{}╯", "─".repeat(width.saturating_sub(2))),
             frame,
         )]));
@@ -221,14 +334,14 @@ impl ChatWidget {
     /// production carries no dead code; the tests keep the helper.
     /// A future production caller un-gates it by dropping the attribute.
     #[cfg(test)]
-    fn reflow_line<'a>(line: Line<'a>, width: usize) -> Vec<Line<'a>> {
+    fn reflow_line(line: Line, width: usize) -> Vec<Line> {
         let width = width.max(1);
-        let mut rows: Vec<Vec<Span<'a>>> = vec![Vec::new()];
+        let mut rows: Vec<Vec<Span>> = vec![Vec::new()];
         let mut cur_w = 0;
         let push_span =
-            |rows: &mut Vec<Vec<Span<'a>>>, cur_w: &mut usize, text: String, style: Style| {
+            |rows: &mut Vec<Vec<Span>>, cur_w: &mut usize, text: String, style: Style| {
                 for ch in text.chars() {
-                    let w = Span::raw(ch.to_string()).width().max(1);
+                    let w = Span::raw(ch.to_string()).width().max(1) as usize;
                     if *cur_w + w > width && *cur_w > 0 {
                         rows.push(Vec::new());
                         *cur_w = 0;
@@ -253,8 +366,8 @@ impl ChatWidget {
             push_span(&mut rows, &mut cur_w, text, style);
         }
         rows.into_iter()
-            .map(Line::from)
-            .collect::<Vec<Line<'a>>>()
+            .map(Line::from_spans)
+            .collect::<Vec<Line>>()
             .into_iter()
             .map(|l| {
                 if l.spans.is_empty() {
@@ -267,7 +380,7 @@ impl ChatWidget {
     }
 
     /// Tint every case-insensitive hit of `query` in a line (search mode).
-    fn highlight_line<'a>(line: Line<'a>, query: &str) -> Line<'a> {
+    fn highlight_line(line: Line, query: &str) -> Line {
         if query.is_empty() {
             return line;
         }
@@ -276,7 +389,7 @@ impl ChatWidget {
             .bg(Color::Yellow)
             .add_modifier(Modifier::BOLD);
         let q = query.to_lowercase();
-        let mut out: Vec<Span<'static>> = Vec::new();
+        let mut out: Vec<Span> = Vec::new();
         for span in line.spans {
             let text: String = span.content.into_owned();
             let lower = text.to_lowercase();
@@ -328,10 +441,54 @@ impl ChatWidget {
                 out.push(Span::styled(text, span.style));
             }
         }
-        Line::from(out)
+        Line::from_spans(out)
     }
 
-    fn message_lines<'a>(app: &KodApp, message: &'a Message, width: usize) -> Vec<Line<'a>> {
+    /// Parse an activity rev token (`[activity:N:expanded:selected]|Status:dur,...`,
+    /// the content `bump_activity_message_rev` writes) into a one-line
+    /// summary (`3 tool calls · 525ms · 1 failed`). Returns `None` when
+    /// the content is not a rev token.
+    ///
+    /// Restored Tool messages (see `load_session`) carry only the token:
+    /// their group was not persisted by older saves. Rendering the token
+    /// verbatim is a debug leak, not a UI — the fallback in
+    /// `message_lines` shows this summary instead.
+    fn activity_rev_summary(content: &str) -> Option<String> {
+        let first = content.lines().next()?;
+        let rest = first.strip_prefix("[activity:")?;
+        let (head, sig) = rest.split_once(']')?;
+        let n: usize = head.split(':').next()?.parse().ok()?;
+        let sig = sig.strip_prefix('|').unwrap_or(sig);
+        let mut total: u64 = 0;
+        let mut failed = 0usize;
+        let mut running = 0usize;
+        for part in sig.split(',') {
+            let (status, dur) = part.split_once(':')?;
+            match status {
+                "Failed" => failed += 1,
+                "Running" => running += 1,
+                _ => {}
+            }
+            if let Some(d) = dur.strip_prefix("Some(").and_then(|d| d.strip_suffix(')')) {
+                if let Ok(ms) = d.parse::<u64>() {
+                    total += ms;
+                }
+            }
+        }
+        let mut s = format!("{n} tool call{}", if n == 1 { "" } else { "s" });
+        if total > 0 {
+            s.push_str(&format!(" · {}", kod_core::engine::format_duration_ms(total)));
+        }
+        if failed > 0 {
+            s.push_str(&format!(" · {failed} failed"));
+        }
+        if running > 0 {
+            s.push_str(&format!(" · {running} running"));
+        }
+        Some(s)
+    }
+
+    fn message_lines(app: &KodApp, message: &Message, width: usize) -> Vec<Line> {
         let theme = app.theme();
         let assistant_style = Style::default().fg(theme.assistant);
         // Tool calls keep their own treatment: a `⚙ header` line plus dim
@@ -340,6 +497,24 @@ impl ChatWidget {
         // Long bodies collapse to a preview unless expanded (`o` on the
         // newest tool row, or click-free keyboard toggle).
         if let MessageRole::Tool = message.role {
+            if let Some(group) = app.activity_group(&message.id) {
+                let mut rows = crate::ui::activity_rail::render_activity_group(group, width, theme, true);
+                rows.push(Line::default());
+                return Self::apply_search(app, rows);
+            }
+            // Restored (or otherwise orphaned) activity messages carry
+            // only the rev token as content. Never render the token
+            // verbatim: show the compact summary instead.
+            if let Some(summary) = Self::activity_rev_summary(&message.content) {
+                let lines = vec![Line::from_spans(vec![
+                    Span::styled(
+                        "⚙ ",
+                        Style::default().fg(theme.tool).add_modifier(Modifier::BOLD),
+                    ),
+                    Span::styled(summary, Style::default().fg(theme.dim)),
+                ])];
+                return Self::apply_search(app, lines);
+            }
             let mut parts = message.content.splitn(2, '\n');
             let first = parts.next().unwrap_or("").trim();
             let header = first
@@ -362,7 +537,7 @@ impl ChatWidget {
             } else {
                 Style::default().fg(Color::Gray)
             };
-            let mut lines = vec![Line::from(vec![
+            let mut lines = vec![Line::from_spans(vec![
                 Span::styled(icon, tool_style),
                 Span::styled(header.to_string(), tool_style),
             ])];
@@ -372,7 +547,7 @@ impl ChatWidget {
                 // rows get `+`/`-`/`@@` colours and code tokens; everything
                 // else wraps as plain text. Error bodies are red text.
                 let inner = width.saturating_sub(4).max(1);
-                let rows: Vec<Line<'static>> = if is_error {
+                let rows: Vec<Line> = if is_error {
                     Self::wrap_text(&rest, inner)
                         .into_iter()
                         .map(|r| Line::from(Span::styled(r, body_style)))
@@ -390,10 +565,10 @@ impl ChatWidget {
                 for row in rows.into_iter().take(shown) {
                     let mut spans = vec![Span::raw("    ")];
                     spans.extend(row.spans);
-                    lines.push(Line::from(spans));
+                    lines.push(Line::from_spans(spans));
                 }
                 if total > shown {
-                    lines.push(Line::from(vec![
+                    lines.push(Line::from_spans(vec![
                         Span::raw("    "),
                         Span::styled(
                             format!("… +{} more lines (o expands)", total - shown),
@@ -421,13 +596,13 @@ impl ChatWidget {
         }
 
         let (prefix, style) = match message.role {
-            MessageRole::User => ("you", Style::default().fg(theme.user)),
+            MessageRole::User => ("▎ you", Style::default().fg(theme.user)),
             MessageRole::System => ("sys", Style::default().fg(theme.system)),
             MessageRole::Agent(_) => ("agent", Style::default().fg(Color::Blue)),
             MessageRole::Assistant | MessageRole::Tool => ("ai", assistant_style),
         };
 
-        let mut lines = vec![Line::from(vec![Span::styled(
+        let mut lines = vec![Line::from_spans(vec![Span::styled(
             prefix.to_string(),
             style.add_modifier(Modifier::BOLD),
         )])];
@@ -441,7 +616,7 @@ impl ChatWidget {
         ) {
             let mut spans = vec![Span::raw("  ")];
             spans.extend(row.spans);
-            lines.push(Line::from(spans));
+            lines.push(Line::from_spans(spans));
         }
         Self::apply_search(app, lines)
     }
@@ -450,16 +625,20 @@ impl ChatWidget {
     /// `+`/`-`/`@@` colours and code tokens, everything else wraps in
     /// `base`. Every row is at most `width` so the measuring `Paragraph`
     /// never re-wraps it.
-    fn body_rows(body: &str, width: usize, base: Style, theme: &Theme) -> Vec<Line<'static>> {
+    pub(crate) fn render_step_body(body: &str, width: usize, base: Style, theme: &Theme) -> Vec<Line> {
+        Self::body_rows(body, width, base, theme)
+    }
+
+    fn body_rows(body: &str, width: usize, base: Style, theme: &Theme) -> Vec<Line> {
         if let Some(d) = highlight::DiffBody::parse(body) {
-            let mut rows: Vec<Line<'static>> = Vec::new();
+            let mut rows: Vec<Line> = Vec::new();
             for l in &d.lead {
                 for w in Self::wrap_text(l, width) {
                     rows.push(Line::from(Span::styled(w, base)));
                 }
             }
             for spans in highlight::diff_rows(&d.lines, d.syntax, width, theme) {
-                rows.push(Line::from(spans));
+                rows.push(Line::from_spans(spans));
             }
             if !rows.is_empty() {
                 return rows;
@@ -472,7 +651,7 @@ impl ChatWidget {
     }
 
     /// Tint search hits across finished lines (no-op without a query).
-    fn apply_search<'a>(app: &KodApp, lines: Vec<Line<'a>>) -> Vec<Line<'a>> {
+    fn apply_search(app: &KodApp, lines: Vec<Line>) -> Vec<Line> {
         match app.search_query() {
             Some(q) if !q.is_empty() => lines
                 .into_iter()
@@ -485,10 +664,10 @@ impl ChatWidget {
     /// Cached visual row count + tail-blank flag for one message.
     ///
     /// On a hit this skips both the `message_lines()` call and the
-    /// ratatui wrap pass — the two costs the probe and the real pass
+    /// tuvix wrap pass — the two costs the probe and the real pass
     /// used to pay in full on every frame.
-    /// PERF-01 s2a: convert `Vec<Line<'a>>` (borrowing from the
-    /// Message) into `Vec<Line<'static>>` by owning each span's
+    /// PERF-01 s2a: convert `Vec<Line>` (borrowing from the
+    /// Message) into `Vec<Line>` by owning each span's
     /// content. `Cow::Borrowed` becomes `String` (one bounded copy);
     /// `Cow::Owned` moves in place. Called once per (message, width,
     /// content) — never per frame.
@@ -496,17 +675,17 @@ impl ChatWidget {
         app: &KodApp,
         m: &Message,
         width: usize,
-    ) -> std::sync::Arc<Vec<Line<'static>>> {
+    ) -> std::sync::Arc<Vec<Line>> {
         let raw = Self::message_lines(app, m, width);
-        let owned: Vec<Line<'static>> = raw
+        let owned: Vec<Line> = raw
             .into_iter()
             .map(|l| {
-                let spans: Vec<Span<'static>> = l
+                let spans: Vec<Span> = l
                     .spans
                     .into_iter()
                     .map(|s| Span::styled(s.content.into_owned(), s.style))
                     .collect();
-                let mut out = Line::from(spans);
+                let mut out = Line::from_spans(spans);
                 out.style = l.style;
                 out.alignment = l.alignment;
                 out
@@ -523,14 +702,11 @@ impl ChatWidget {
         app: &KodApp,
         m: &Message,
         width: usize,
-    ) -> (usize, bool, std::sync::Arc<Vec<Line<'static>>>) {
+    ) -> (usize, bool, std::sync::Arc<Vec<Line>>) {
         let lines = Self::message_lines_owned(app, m, width);
         let tail_blank = lines.last().is_some_and(|l| l.width() == 0);
         let width_u16 = u16::try_from(width.min(u16::MAX as usize)).unwrap_or(u16::MAX);
-        #[allow(unstable_name_collisions)]
-        let rows = Paragraph::new(Text::from((*lines).clone()))
-            .wrap(Wrap { trim: false })
-            .line_count(width_u16);
+        let rows = paragraph_line_count(&lines, width_u16);
         let content_hash = crate::render_cache::hash_content(&m.content);
         crate::render_cache::with_cache(|c| {
             c.insert_with_lines(
@@ -564,7 +740,7 @@ impl ChatWidget {
         app: &KodApp,
         m: &Message,
         width: usize,
-    ) -> std::sync::Arc<Vec<Line<'static>>> {
+    ) -> std::sync::Arc<Vec<Line>> {
         let content_hash = crate::render_cache::hash_content(&m.content);
         let width_u16 = u16::try_from(width.min(u16::MAX as usize)).unwrap_or(u16::MAX);
         if let Some((_, _, lines)) =
@@ -576,8 +752,48 @@ impl ChatWidget {
         lines
     }
 
+    /// Record the paint index of a tool message's activity-rail header
+    /// (its first cached line) so `render_with_hits` can register that
+    /// rail's pill regions once screen rows are known. No-op for any
+    /// message that paints no rail.
+    fn record_rail_spot<'a>(
+        app: &'a KodApp,
+        message: &Message,
+        at: usize,
+        spots: &mut Vec<(usize, &'a TurnActivityGroup)>,
+    ) {
+        if message.role != MessageRole::Tool {
+            return;
+        }
+        if let Some(group) = app.activity_group(&message.id) {
+            spots.push((at, group));
+        }
+    }
+
     /// Render the chat transcript.
     pub fn render(&self, app: &KodApp, area: Rect, buf: &mut Buffer) {
+        let mut hits: HitMap<HitRegion> = HitMap::new();
+        self.render_with_hits(app, area, buf, &mut hits);
+    }
+
+    /// Render the chat transcript, registering every painted
+    /// activity-rail pill's screen rect into `hits` (the main loop's
+    /// per-frame `HitMap<HitRegion>`).
+    ///
+    /// Pill rects come from `pill_regions`, which recomputes the exact
+    /// layout the rail painter used — never guessed offsets. A rail's
+    /// screen row is its header source line's first display row: the
+    /// sum of the wrapped row counts (`paragraph_line_count`, the same
+    /// `wrap_line` the `Paragraph` painter uses) of the source lines
+    /// before it, minus the Paragraph scroll. Rails scrolled out of
+    /// the viewport register nothing.
+    pub fn render_with_hits(
+        &self,
+        app: &KodApp,
+        area: Rect,
+        buf: &mut Buffer,
+        hits: &mut HitMap<HitRegion>,
+    ) {
         // Strict insertion order via monotonic sequence — never by
         // wall-clock timestamp (which can collide or go backwards after
         // a restore). Stable sort preserves file order for equal seq.
@@ -616,6 +832,10 @@ impl ChatWidget {
         //   - end_row: start_row + (separator? 1 : 0) + this message's
         //     wrapped row count
         let mut cumulative: Vec<(usize, usize, usize, bool)> = Vec::new();
+        // The probe's row sum is captured so the total-rows pass can
+        // reuse it: when show_bar is true the probe ran at
+        // narrow_width == text_width, so its sum IS the total.
+        let mut probe_rows_out: usize = 0;
         let show_bar = area.width >= 10 && {
             let mut probe_rows: usize = 0;
             let mut prev_tail_blank = false;
@@ -640,23 +860,24 @@ impl ChatWidget {
             }
             let stream_probe = crate::app::KodApp::trim_blank_lines(app.current_response());
             if app.is_streaming() && !stream_probe.is_empty() {
-                let block = Self::assistant_block(
+                let block = Self::assistant_block_cached(
                     &stream_probe,
                     narrow_width,
                     Style::default().fg(app.theme().assistant),
                     app,
                     None,
                 );
-                #[allow(unstable_name_collisions)]
-                let rows = Paragraph::new(Text::from(block))
-                    .wrap(Wrap { trim: false })
-                    .line_count(u16::try_from(narrow_width).unwrap_or(u16::MAX));
+                let rows = paragraph_line_count(
+                    &block,
+                    u16::try_from(narrow_width).unwrap_or(u16::MAX),
+                );
                 probe_rows += rows;
                 probe_rendered = true;
             }
             if !probe_rendered && probe_rows == 0 {
                 probe_rows = 1;
             }
+            probe_rows_out = probe_rows;
             probe_rows > height
         };
 
@@ -666,10 +887,14 @@ impl ChatWidget {
 
         // TOTAL rows at `text_width` — matches what the render pass
         // will paint. When `show_bar` is true this equals the probe
-        // sum (probe ran at narrow_width == text_width); when false
-        // the whole transcript fits, so this number is only used for
-        // max_offset arithmetic.
-        let total_rows: usize = {
+        // sum (probe ran at narrow_width == text_width), so the
+        // probe's sum is reused instead of re-hashing and
+        // re-looking-up every message a second time per frame; when
+        // false the whole transcript fits, so this number is only
+        // used for max_offset arithmetic.
+        let total_rows: usize = if show_bar {
+            probe_rows_out
+        } else {
             let mut rows: usize = 0;
             let mut prev_tail_blank = false;
             let mut rendered = false;
@@ -689,19 +914,17 @@ impl ChatWidget {
                 rows += 1;
             }
             if app.is_streaming() && !stream_body.is_empty() {
-                let block = Self::assistant_block(
+                let block = Self::assistant_block_cached(
                     &stream_body,
                     text_width,
                     Style::default().fg(theme.assistant),
                     app,
                     None,
                 );
-                #[allow(unstable_name_collisions)]
-                {
-                    rows += Paragraph::new(Text::from(block))
-                        .wrap(Wrap { trim: false })
-                        .line_count(u16::try_from(text_width).unwrap_or(u16::MAX));
-                }
+                rows += paragraph_line_count(
+                    &block,
+                    u16::try_from(text_width).unwrap_or(u16::MAX),
+                );
                 rendered = true;
             }
             if !rendered && rows == 0 { 1 } else { rows }
@@ -709,21 +932,22 @@ impl ChatWidget {
         let max_offset = total_rows.saturating_sub(height);
         let offset = app.scroll_offset().min(max_offset);
 
-        // PERF-01 s2b: row-space offsets for search-jump. Populated
-        // from `cumulative` (probe) so an off-screen message can still
-        // be centered correctly. `content_start` is the row where the
-        // message's own lines begin (after any separator row).
-        let mut message_row_offsets: std::collections::HashMap<kod_types::MessageId, usize> =
-            std::collections::HashMap::new();
-        for &(msg_idx, start, _end, has_sep) in &cumulative {
-            let content_start = start + usize::from(u8::from(has_sep));
-            message_row_offsets.insert(ordered[msg_idx].id.clone(), content_start);
-        }
-
         // Skip-to-row for this frame. Search-active: center on target
         // message's content row. Otherwise: the user's scroll offset
-        // (bottom-anchored).
+        // (bottom-anchored). The row-offset map is built lazily inside
+        // the search branch: it is only consulted on a search jump,
+        // and building it clones every message id on every frame.
+        // PERF-01 s2b: populated from `cumulative` (probe) so an
+        // off-screen message can still be centered correctly.
+        // `content_start` is the row where the message's own lines
+        // begin (after any separator row).
         let skip_rows_usize: usize = if let Some(target_id) = app.search_target_message_id() {
+            let mut message_row_offsets: std::collections::HashMap<kod_types::MessageId, usize> =
+                std::collections::HashMap::new();
+            for &(msg_idx, start, _end, has_sep) in &cumulative {
+                let content_start = start + usize::from(u8::from(has_sep));
+                message_row_offsets.insert(ordered[msg_idx].id.clone(), content_start);
+            }
             if let Some(&content_start) = message_row_offsets.get(target_id) {
                 content_start.saturating_sub(height / 2).min(max_offset)
             } else {
@@ -765,10 +989,15 @@ impl ChatWidget {
             None
         };
 
-        let (paint_lines, paint_scroll): (Vec<Line<'static>>, u16) = if let Some((fv, lv)) = window
+        // Flat paint-line index -> activity group, for rails painted
+        // this frame. Filled while building `paint_lines` below (the
+        // header is the first cached line of a tool message's group).
+        let mut rail_spots: Vec<(usize, &TurnActivityGroup)> = Vec::new();
+
+        let (paint_lines, paint_scroll): (Vec<Line>, u16) = if let Some((fv, lv)) = window
         {
             let window_start_row = cumulative[fv].1;
-            let mut out: Vec<Line<'static>> = Vec::new();
+            let mut out: Vec<Line> = Vec::new();
             // Bug-hunt: out[0] must correspond to virtual row
             // `window_start_row`; the Paragraph scroll below handles
             // the offset to `skip_rows_usize`. No per-message row
@@ -779,12 +1008,13 @@ impl ChatWidget {
             for &(msg_idx, _start, _end, has_sep) in &cumulative[fv..=lv] {
                 let message = ordered[msg_idx];
                 if has_sep {
-                    out.push(Line::from(vec![Span::styled(
+                    out.push(Line::from_spans(vec![Span::styled(
                         "─".repeat(text_width.min(120)),
                         Style::default().fg(theme.dim),
                     )]));
                 }
                 let cached = Self::message_lines_cached(app, message, text_width);
+                Self::record_rail_spot(app, message, out.len(), &mut rail_spots);
                 out.extend(cached.iter().cloned());
             }
             // Append the tail (hidden-tools footer + streaming body)
@@ -798,7 +1028,7 @@ impl ChatWidget {
             let viewport_end = skip_rows_usize.saturating_add(height);
             if after_msg_row < viewport_end {
                 if hidden_tools_total > 0 {
-                    out.push(Line::from(vec![Span::styled(
+                    out.push(Line::from_spans(vec![Span::styled(
                         format!("⋯ {hidden_tools_total} tool output(s) hidden — t to show"),
                         Style::default()
                             .fg(theme.dim)
@@ -806,20 +1036,20 @@ impl ChatWidget {
                     )]));
                 }
                 if app.is_streaming() && !stream_body.is_empty() {
-                    let block = Self::assistant_block(
+                    let block = Self::assistant_block_cached(
                         &stream_body,
                         text_width,
                         Style::default().fg(theme.assistant),
                         app,
                         None,
                     );
-                    for l in block {
-                        let spans: Vec<Span<'static>> = l
+                    for l in block.iter() {
+                        let spans: Vec<Span> = l
                             .spans
-                            .into_iter()
-                            .map(|s| Span::styled(s.content.into_owned(), s.style))
+                            .iter()
+                            .map(|s| Span::styled(s.content.clone().into_owned(), s.style))
                             .collect();
-                        let mut line = Line::from(spans);
+                        let mut line = Line::from_spans(spans);
                         line.style = l.style;
                         line.alignment = l.alignment;
                         out.push(line);
@@ -842,18 +1072,19 @@ impl ChatWidget {
                     continue;
                 }
                 if Self::starts_new_turn(app, message, i == 0)
-                    && lines.last().map_or(1, ratatui::prelude::Line::width) > 0
+                    && lines.last().map_or(1, Line::width) > 0
                 {
-                    lines.push(Line::from(vec![Span::styled(
+                    lines.push(Line::from_spans(vec![Span::styled(
                         "─".repeat(text_width.min(120)),
                         Style::default().fg(theme.dim),
                     )]));
                 }
                 let cached = Self::message_lines_cached(app, message, text_width);
+                Self::record_rail_spot(app, message, lines.len(), &mut rail_spots);
                 lines.extend(cached.iter().cloned());
             }
             if hidden_tools_total > 0 {
-                lines.push(Line::from(vec![Span::styled(
+                lines.push(Line::from_spans(vec![Span::styled(
                     format!("⋯ {hidden_tools_total} tool output(s) hidden — t to show"),
                     Style::default()
                         .fg(theme.dim)
@@ -861,31 +1092,35 @@ impl ChatWidget {
                 )]));
             }
             if app.is_streaming() && !stream_body.is_empty() {
-                lines.extend(Self::assistant_block(
-                    &stream_body,
-                    text_width,
-                    Style::default().fg(theme.assistant),
-                    app,
-                    None,
-                ));
+                lines.extend(
+                    Self::assistant_block_cached(
+                        &stream_body,
+                        text_width,
+                        Style::default().fg(theme.assistant),
+                        app,
+                        None,
+                    )
+                    .iter()
+                    .cloned(),
+                );
             }
             if lines.is_empty() {
-                lines.push(Line::from(vec![Span::styled(
+                lines.push(Line::from_spans(vec![Span::styled(
                     "No messages yet — type below and press Enter. /help lists commands.",
                     Style::default().fg(Color::DarkGray),
                 )]));
             }
             // Convert any borrowed-line lifetime to 'static so both
             // branches agree on the outer type.
-            let owned: Vec<Line<'static>> = lines
+            let owned: Vec<Line> = lines
                 .into_iter()
                 .map(|l| {
-                    let spans: Vec<Span<'static>> = l
+                    let spans: Vec<Span> = l
                         .spans
                         .into_iter()
                         .map(|s| Span::styled(s.content.into_owned(), s.style))
                         .collect();
-                    let mut out = Line::from(spans);
+                    let mut out = Line::from_spans(spans);
                     out.style = l.style;
                     out.alignment = l.alignment;
                     out
@@ -894,9 +1129,40 @@ impl ChatWidget {
             (owned, skip_rows_u16)
         };
 
+        // Register pill regions. `paint_lines` is consumed by the
+        // Paragraph below, so this runs first; the screen row math
+        // only needs the source lines, the scroll, and the wrap width.
+        if !rail_spots.is_empty() {
+            let width_u16 = u16::try_from(text_width).unwrap_or(u16::MAX);
+            let mut display_offset = 0usize; // display rows before paint_lines[idx]
+            let mut spot = 0usize; // rail_spots is in paint order
+            for (idx, line) in paint_lines.iter().enumerate() {
+                if spot >= rail_spots.len() {
+                    break;
+                }
+                if rail_spots[spot].0 == idx {
+                    if let Some(rel) = display_offset.checked_sub(paint_scroll as usize) {
+                        let y = text_area
+                            .y
+                            .saturating_add(u16::try_from(rel).unwrap_or(u16::MAX));
+                        if y < text_area.bottom() {
+                            let group = rail_spots[spot].1;
+                            for (region, rect) in
+                                pill_regions(group, Position::new(text_area.x, y), text_width, true)
+                            {
+                                hits.push(region, rect);
+                            }
+                        }
+                    }
+                    spot += 1;
+                }
+                display_offset += paragraph_line_count(std::slice::from_ref(line), width_u16);
+            }
+        }
+
         let paragraph = Paragraph::new(Text::from(paint_lines))
             .wrap(Wrap { trim: false })
-            .scroll((paint_scroll, 0));
+            .scroll(ScrollState { x: 0, y: paint_scroll });
         paragraph.render(text_area, buf);
         crate::render_cache::with_cache(super::super::render_cache::RenderCache::end_frame);
 
@@ -939,7 +1205,9 @@ impl ChatWidget {
                     symbol = "▼";
                     style = more_style;
                 }
-                buf[(x, y)].set_symbol(symbol).set_style(style);
+                if let Some(cell) = buf.get_mut(x, y) {
+                    cell.set_symbol(symbol).set_style(style);
+                }
             }
         }
     }
@@ -963,9 +1231,9 @@ mod coverage_chat_widget {
     use kod_types::{MessageId, MessageMetadata, MessageRole};
 
     fn buffer_text(buf: &Buffer) -> String {
-        buf.content()
+        buf.content
             .iter()
-            .map(|c| c.symbol().to_string())
+            .map(|c| c.symbol.to_string())
             .collect()
     }
 
@@ -981,7 +1249,7 @@ mod coverage_chat_widget {
     }
 
     fn render(app: &KodApp, w: u16, h: u16) -> String {
-        let area = ratatui::layout::Rect::new(0, 0, w, h);
+        let area = tuvix::geometry::Rect::new(0, 0, w, h);
         let mut buf = Buffer::empty(area);
         ChatWidget::new().render(app, area, &mut buf);
         buffer_text(&buf)
@@ -1136,7 +1404,7 @@ mod coverage_chat_widget {
         assert!(text.contains("✗"), "error icon: {text}");
     }
 
-    fn row_spans<'t>(lines: &[Line<'t>], needle: &str) -> Vec<Span<'t>> {
+    fn row_spans(lines: &[Line], needle: &str) -> Vec<Span> {
         lines
             .iter()
             .find(|l| {
@@ -1242,7 +1510,7 @@ mod coverage_chat_widget {
         });
     }
 
-    fn line_text(line: &Line<'_>) -> String {
+    fn line_text(line: &Line) -> String {
         line.spans.iter().map(|s| s.content.as_ref()).collect()
     }
 
@@ -1454,7 +1722,7 @@ mod coverage_chat_widget {
 
     #[test]
     fn reflow_line_preserves_style_per_char() {
-        let line = Line::from(vec![
+        let line = Line::from_spans(vec![
             Span::styled("aa", Style::default().fg(Color::Red)),
             Span::styled("bb", Style::default().fg(Color::Blue)),
         ]);
@@ -1555,6 +1823,76 @@ mod coverage_chat_widget {
         );
         // (The raw `─` count includes the assistant frame's borders;
         // positional checks above are the real assertions.)
+    }
+
+    // ---- render_with_hits ------------------------------------------
+
+    #[test]
+    fn render_with_hits_registers_the_pill_under_its_painted_cells() {
+        let mut app = KodApp::new();
+        app.begin_generation();
+        app.record_thinking_step();
+        let area = tuvix::geometry::Rect::new(0, 0, 80, 10);
+        let mut buf = Buffer::empty(area);
+        let mut hits: HitMap<HitRegion> = HitMap::new();
+        ChatWidget::new().render_with_hits(&app, area, &mut buf, &mut hits);
+        // Single thinking pill, nerd caps: " " + cap(1) + icon + " think…" (8) +
+        // cap(1) = 10 cells; the status label starts after the pill.
+        let hit = hits.hit_test(Position::new(2, 0));
+        assert_eq!(hit.map(|h| h.id), Some(HitRegion::ActivityPill(0)));
+        assert_eq!(hits.hit_test(Position::new(0, 0)), None);
+        assert_eq!(hits.hit_test(Position::new(4, 0)).map(|h| h.id), Some(HitRegion::ActivityPill(0)));
+        assert_eq!(hits.hit_test(Position::new(20, 0)), None);
+    }
+
+    // ---- activity_rev_summary ----------------------------------------
+
+    #[test]
+    fn activity_rev_summary_parses_tokens() {
+        assert_eq!(
+            ChatWidget::activity_rev_summary("[activity:1:false:None]|Completed:Some(368)"),
+            Some("1 tool call · 368ms".to_string())
+        );
+        assert_eq!(
+            ChatWidget::activity_rev_summary(
+                "[activity:3:false:None]|Completed:Some(11),Failed:Some(0),Completed:Some(29)"
+            ),
+            Some("3 tool calls · 40ms · 1 failed".to_string())
+        );
+        assert_eq!(
+            ChatWidget::activity_rev_summary(
+                "[activity:2:true:Some(1)]|Running:None,Completed:Some(5)"
+            ),
+            Some("2 tool calls · 5ms · 1 running".to_string())
+        );
+    }
+
+    #[test]
+    fn activity_rev_summary_rejects_non_tokens() {
+        assert_eq!(ChatWidget::activity_rev_summary("[activity]"), None);
+        assert_eq!(
+            ChatWidget::activity_rev_summary("plain tool output"),
+            None
+        );
+        assert_eq!(ChatWidget::activity_rev_summary(""), None);
+    }
+
+    #[test]
+    fn restored_rev_token_renders_a_summary_not_the_token() {
+        // A Tool message restored without its group (old save) must
+        // never show the raw `[activity:...]` token on screen.
+        let mut app = KodApp::new();
+        push_message(
+            &mut app,
+            MessageRole::Tool,
+            "[activity:1:false:None]|Completed:Some(368)",
+        );
+        let text = render(&app, 80, 10);
+        assert!(!text.contains("[activity:"), "raw token leaked: {text}");
+        assert!(
+            text.contains("1 tool call · 368ms"),
+            "summary missing: {text}"
+        );
     }
 }
 

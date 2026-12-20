@@ -192,14 +192,30 @@ async fn test_tool_events_surface_in_chat() {
     .await
     .unwrap();
     assert_eq!(tui.app().current_tool(), None);
-    assert!(
-        tui.app()
-            .messages()
-            .last()
-            .unwrap()
-            .content
-            .contains("[read]")
+    // The completed call surfaces as a Tool row; its readable data
+    // lives in the activity group behind the message (message content
+    // is only the `[activity:...]|...` rev token, not the legacy
+    // `[read]` header).
+    let last = tui.app().messages().last().unwrap();
+    assert_eq!(last.role, kod_types::MessageRole::Tool);
+    let group = tui
+        .app()
+        .activity_group(&last.id)
+        .expect("expected an activity group behind the Tool message");
+    assert_eq!(group.steps.len(), 1);
+    assert_eq!(
+        group.steps[0].status,
+        kod_tui::app::activity::ActivityStatus::Completed
     );
+    assert_eq!(group.steps[0].output, "ok");
+    // And the user sees it: expand the rail and the rendered chat
+    // shows the step body.
+    assert!(tui.app_mut().toggle_newest_activity_group());
+    let area = tuvix::geometry::Rect::new(0, 0, 100, 40);
+    let mut buf = tuvix::buffer::Buffer::empty(area);
+    kod_tui::ui::ChatWidget::new().render(tui.app(), area, &mut buf);
+    let text: String = buf.content.iter().map(|c| c.symbol.to_string()).collect();
+    assert!(text.contains("ok"), "got: {text}");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]

@@ -165,9 +165,29 @@ impl KodApp {
         // byte-identical to the legacy array, so the file is not
         // substantially larger.
         let snapshot_owned = snapshot.to_vec();
+        // Persist the activity groups behind the kept messages
+        // (step outputs truncated to 8 KiB: the rail shows at most
+        // 12 body lines, so this loses nothing visible and keeps
+        // the session file small). Without them a restored Tool
+        // message renders its rev-token content verbatim.
+        let groups = snapshot
+            .iter()
+            .filter_map(|m| {
+                self.activity_group(&m.id).map(|g| {
+                    let mut g = g.clone();
+                    for step in &mut g.steps {
+                        if step.output.len() > 8192 {
+                            step.output = step.output.chars().take(8192).collect();
+                        }
+                    }
+                    (m.id.clone(), g)
+                })
+            })
+            .collect();
         let wrapper = SessionSnapshot {
             schema_version: SESSION_SCHEMA_VERSION,
             messages: snapshot_owned,
+            activity_groups: groups,
         };
         let Ok(raw) = serde_json::to_string(&wrapper) else {
             return;
@@ -207,7 +227,7 @@ impl KodApp {
         // Tier 3.2 — accept both the current wrapper shape and the
         // pre-3.2 bare-array shape. The wrapper is tried first; a
         // bare array fails its `messages` field and falls through.
-        let mut msgs: Vec<Message> = match serde_json::from_str::<SessionSnapshot>(&raw) {
+        let (mut msgs, groups) = match serde_json::from_str::<SessionSnapshot>(&raw) {
             Ok(snap) => {
                 // A future file's schema_version we do not know: the
                 // loader tolerates it (messages parse) but logs so a
@@ -219,10 +239,10 @@ impl KodApp {
                         "tui_session.json was written by a newer kod; loading best-effort",
                     );
                 }
-                snap.messages
+                (snap.messages, snap.activity_groups)
             }
             Err(_) => match serde_json::from_str::<Vec<Message>>(&raw) {
-                Ok(v) => v,
+                Ok(v) => (v, Vec::new()),
                 Err(_) => return 0,
             },
         };
@@ -252,6 +272,19 @@ impl KodApp {
         }
 
         self.messages = msgs;
+        // Restore the activity groups behind the loaded messages.
+        // Only groups whose message survived the 200-message window
+        // are kept; a stale group with no message would render
+        // nowhere. No group is active after a restart (nothing is
+        // running) and no tool call is in flight.
+        let kept: std::collections::HashSet<&super::MessageId> =
+            self.messages.iter().map(|m| &m.id).collect();
+        self.activity_groups = groups
+            .into_iter()
+            .filter(|(id, _)| kept.contains(id))
+            .collect();
+        self.active_activity_group_id = None;
+        self.tool_rows_by_call.clear();
         self.scroll_to_bottom();
         n
     }

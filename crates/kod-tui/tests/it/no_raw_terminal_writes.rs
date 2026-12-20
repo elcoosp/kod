@@ -3,7 +3,7 @@
 //!
 //! While the TUI owns the terminal (alternate screen + raw mode), a
 //! bare `println!` / `eprintln!` lands at the live cursor, garbles the
-//! ratatui frame, and pushes transcript rows over the input box. The
+//! tuvix frame, and pushes transcript rows over the input box. The
 //! diff-based redraw never repairs cells it believes are unchanged, so
 //! the damage persists for the rest of the session.
 //!

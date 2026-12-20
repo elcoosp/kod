@@ -138,6 +138,7 @@ impl KodApp {
 
     /// Flush accumulated text into the transcript.
     pub fn flush_streamed_text(&mut self) {
+        self.close_active_activity_group();
         let text = Self::trim_blank_lines(&self.current_response);
         self.current_response.clear();
         if !text.is_empty() {

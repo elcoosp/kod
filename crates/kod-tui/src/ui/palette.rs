@@ -5,11 +5,12 @@
 //! (inserts the command into the input box); Escape closes.
 
 use crate::app::KodApp;
-use ratatui::buffer::Buffer;
-use ratatui::layout::Rect;
-use ratatui::style::{Modifier, Style};
-use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Clear, List, ListItem, ListState, Widget};
+use tuvix::{Block, Borders, Clear, List, ListItem, ListState};
+use tuvix::buffer::Buffer;
+use tuvix::geometry::Rect;
+use tuvix::style::{Modifier, Style};
+use tuvix::text::{Line, Span};
+use tuvix::widget::{RenderWidget, Widget};
 
 /// The command palette widget.
 pub struct PaletteWidget;
@@ -45,7 +46,7 @@ impl PaletteWidget {
         let items: Vec<ListItem> = candidates
             .iter()
             .map(|e| {
-                ListItem::new(Line::from(vec![
+                ListItem::new(Line::from_spans(vec![
                     Span::styled(
                         format!(" {:<24} ", e.label),
                         Style::default()
@@ -75,10 +76,6 @@ impl PaletteWidget {
                 Style::default()
                     .fg(theme.accent)
                     .add_modifier(Modifier::BOLD),
-            ))
-            .title_bottom(Span::styled(
-                " type to filter · ⏎ accept · Esc close ",
-                Style::default().fg(theme.dim),
             ));
 
         let list = List::new(items)
@@ -91,8 +88,24 @@ impl PaletteWidget {
             )
             .highlight_symbol("▶ ");
 
-        Clear.render(area, buf);
-        ratatui::widgets::StatefulWidget::render(list, area, buf, &mut state);
+        Widget::render(Clear, area, buf);
+        // Tuvix lists render through the unified `RenderWidget`
+        // contract (`render(self, area, buf, state)`), not the old
+        // `StatefulWidget::render`.
+        list.render(area, buf, &mut state);
+        // Tuvix `Block` has no `title_bottom`: paint the hint onto
+        // the bottom border row, exactly where the old
+        // `title_bottom` put it (left-aligned, overwriting the border
+        // glyphs underneath).
+        if area.height > 0 && area.width > 2 {
+            buf.set_stringn(
+                area.x + 1,
+                area.bottom() - 1,
+                " type to filter · ⏎ accept · Esc close ",
+                area.width.saturating_sub(2),
+                Style::default().fg(theme.dim),
+            );
+        }
     }
 }
 

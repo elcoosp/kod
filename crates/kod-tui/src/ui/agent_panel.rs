@@ -7,11 +7,11 @@
 //! showed "No active agents" while a swarm was running.
 
 use crate::app::KodApp;
-use ratatui::buffer::Buffer;
-use ratatui::layout::Rect;
-use ratatui::style::{Modifier, Style};
-use ratatui::text::{Line, Span};
-use ratatui::widgets::{Paragraph, Widget, Wrap};
+use tuvix::buffer::Buffer;
+use tuvix::geometry::Rect;
+use tuvix::style::{Modifier, Style};
+use tuvix::text::{Line, Span};
+use tuvix::{Paragraph, Wrap};
 
 /// Widget for displaying agent status.
 pub struct AgentPanelWidget;
@@ -38,7 +38,7 @@ impl AgentPanelWidget {
         let warn_style = Style::default().fg(theme.warning);
 
         let mut lines: Vec<Line> = Vec::new();
-        lines.push(Line::from(vec![Span::styled("Agents", title_style)]));
+        lines.push(Line::from_spans(vec![Span::styled("Agents", title_style)]));
         lines.push(Line::from(Span::styled(
             "─".repeat(area.width as usize),
             dim,
@@ -66,7 +66,7 @@ impl AgentPanelWidget {
                 } else {
                     ("▶ ", label)
                 };
-                lines.push(Line::from(vec![
+                lines.push(Line::from_spans(vec![
                     Span::styled(marker, marker_style),
                     Span::styled(
                         view.name.clone(),
@@ -75,10 +75,10 @@ impl AgentPanelWidget {
                 ]));
 
                 let sub = truncate(&view.subtask, area.width.saturating_sub(4) as usize);
-                lines.push(Line::from(vec![Span::raw("  "), Span::styled(sub, dim)]));
+                lines.push(Line::from_spans(vec![Span::raw("  "), Span::styled(sub, dim)]));
 
                 if let Some(m) = &view.model {
-                    lines.push(Line::from(vec![
+                    lines.push(Line::from_spans(vec![
                         Span::raw("  "),
                         Span::styled("model:    ", dim),
                         Span::styled(m.clone(), label),
@@ -86,35 +86,35 @@ impl AgentPanelWidget {
                 }
                 if let Some(wt) = &view.worktree {
                     let short = shorten_path(&wt.display().to_string());
-                    lines.push(Line::from(vec![
+                    lines.push(Line::from_spans(vec![
                         Span::raw("  "),
                         Span::styled("worktree: ", dim),
                         Span::styled(short, label),
                     ]));
                 }
                 if let Some(b) = &view.branch {
-                    lines.push(Line::from(vec![
+                    lines.push(Line::from_spans(vec![
                         Span::raw("  "),
                         Span::styled("branch:   ", dim),
                         Span::styled(b.clone(), label),
                     ]));
                 }
                 if view.tool_count > 0 {
-                    lines.push(Line::from(vec![
+                    lines.push(Line::from_spans(vec![
                         Span::raw("  "),
                         Span::styled(format!("tools:    {}", view.tool_count), label),
                     ]));
                 }
                 if let Some(note) = &view.retry_note {
                     let n = truncate(note, area.width.saturating_sub(4) as usize);
-                    lines.push(Line::from(vec![
+                    lines.push(Line::from_spans(vec![
                         Span::raw("  "),
                         Span::styled(n, warn_style),
                     ]));
                 }
                 if let Some(err) = &view.failure {
                     let e = truncate(err, area.width.saturating_sub(4) as usize);
-                    lines.push(Line::from(vec![
+                    lines.push(Line::from_spans(vec![
                         Span::raw("  "),
                         Span::styled(e, error_style),
                     ]));
@@ -124,7 +124,7 @@ impl AgentPanelWidget {
             }
         }
 
-        let text = ratatui::text::Text::from(lines);
+        let text = tuvix::text::Text::from_lines(lines);
         let paragraph = Paragraph::new(text).wrap(Wrap { trim: false });
         paragraph.render(area, buf);
     }
@@ -167,15 +167,15 @@ mod coverage_agent_panel {
     //! visibility for a test-only reason.
     use super::*;
     use crate::app::KodApp;
-    use ratatui::buffer::Buffer;
+    use tuvix::buffer::Buffer;
 
     fn render(app: &KodApp, w: u16, h: u16) -> String {
-        let area = ratatui::layout::Rect::new(0, 0, w, h);
+        let area = tuvix::geometry::Rect::new(0, 0, w, h);
         let mut buf = Buffer::empty(area);
         AgentPanelWidget::new().render(app, area, &mut buf);
-        buf.content()
+        buf.content
             .iter()
-            .map(|c| c.symbol().to_string())
+            .map(|c| c.symbol.to_string())
             .collect()
     }
 

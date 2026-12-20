@@ -4,9 +4,8 @@
 //! Extracted from `app/mod.rs` (S9).
 
 use super::{
-    AppMode, ConfirmKind, Deserialize, GenPhase, InputMode, Instant, KodApp, Message, MessageRole,
-    PendingApproval, PendingApprovalBatch, PendingEdit, PendingQuestion, Serialize, Theme,
-    html_escape,
+    AppMode, ConfirmKind, GenPhase, InputMode, Instant, KodApp, Message, MessageRole,
+    PendingApproval, PendingApprovalBatch, PendingEdit, PendingQuestion, Theme, html_escape,
 };
 
 impl KodApp {

@@ -18,6 +18,7 @@ mod streaming;
 mod input;
 
 /// Tool-execution rows: start / update / complete / fail.
+pub mod activity;
 mod tools;
 
 /// Message-list state.
@@ -64,6 +65,13 @@ pub struct SessionSnapshot {
     pub schema_version: u32,
     /// Persisted messages.
     pub messages: Vec<Message>,
+    /// Persisted activity groups, as (message id, group) pairs, for
+    /// the messages in this snapshot. Without them a restored Tool
+    /// message renders its rev-token content verbatim (a debug leak).
+    /// Old files have no groups: `#[serde(default)]` loads them as
+    /// empty, and those messages render the compact rev summary.
+    #[serde(default)]
+    pub activity_groups: Vec<(MessageId, activity::TurnActivityGroup)>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -619,6 +627,8 @@ pub struct KodApp {
     /// provider call id. An id of `""` never enters this map — those
     /// calls use the legacy text-heuristic path.
     tool_rows_by_call: HashMap<String, MessageId>,
+    activity_groups: HashMap<MessageId, activity::TurnActivityGroup>,
+    active_activity_group_id: Option<MessageId>,
     /// Call ids whose rows are filled. The task-end `ToolCompleted`
     /// fallback for such an id is a no-op (no duplicate rows).
     ///
@@ -1045,6 +1055,8 @@ impl KodApp {
             agents: HashMap::new(),
             tool_executions: Vec::new(),
             tool_rows_by_call: std::collections::HashMap::new(),
+            activity_groups: std::collections::HashMap::new(),
+            active_activity_group_id: None,
             completed_calls: std::collections::HashSet::new(),
             completed_calls_order: std::collections::VecDeque::new(),
             current_tool: None,

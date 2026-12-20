@@ -7,11 +7,11 @@
 //! scroll view, never in a strip above the input box.
 
 use crate::app::KodApp;
-use ratatui::buffer::Buffer;
-use ratatui::layout::Rect;
-use ratatui::style::{Modifier, Style};
-use ratatui::text::{Line, Span};
-use ratatui::widgets::Widget;
+use tuvix::Paragraph;
+use tuvix::buffer::Buffer;
+use tuvix::geometry::Rect;
+use tuvix::style::{Modifier, Style};
+use tuvix::text::{Line, Span};
 
 /// Widget for the status bar, displayed just above the input
 pub struct StatusWidget;
@@ -39,16 +39,15 @@ impl StatusWidget {
                     "Clear chat + memory + checkpoints? Cannot be undone. y = yes · n/Esc = keep"
                 }
             };
-            Widget::render(
-                Line::from(vec![Span::styled(
-                    format!(" {label}"),
-                    Style::default()
-                        .fg(theme.warning)
-                        .add_modifier(Modifier::BOLD),
-                )]),
-                area,
-                buf,
-            );
+            // Tuvix has no `Widget` impl for `Line`; a single-line
+            // `Paragraph` paints it identically.
+            Paragraph::new(Line::from_spans(vec![Span::styled(
+                format!(" {label}"),
+                Style::default()
+                    .fg(theme.warning)
+                    .add_modifier(Modifier::BOLD),
+            )]))
+            .render(area, buf);
             return;
         }
 
@@ -62,16 +61,13 @@ impl StatusWidget {
         // all.
         let search_label = app.search_status_label();
         if !search_label.is_empty() {
-            Widget::render(
-                Line::from(vec![Span::styled(
-                    format!("{search_label} "),
-                    Style::default()
-                        .fg(theme.accent)
-                        .add_modifier(Modifier::BOLD),
-                )]),
-                area,
-                buf,
-            );
+            Paragraph::new(Line::from_spans(vec![Span::styled(
+                format!("{search_label} "),
+                Style::default()
+                    .fg(theme.accent)
+                    .add_modifier(Modifier::BOLD),
+            )]))
+            .render(area, buf);
             return;
         }
 
@@ -83,16 +79,13 @@ impl StatusWidget {
 
         // 4. Offline notice with a way back.
         if app.is_offline() {
-            Widget::render(
-                Line::from(vec![Span::styled(
-                    " offline — provider unreachable · /retry to reconnect · /model to switch ",
-                    Style::default()
-                        .fg(theme.error)
-                        .add_modifier(Modifier::BOLD),
-                )]),
-                area,
-                buf,
-            );
+            Paragraph::new(Line::from_spans(vec![Span::styled(
+                " offline — provider unreachable · /retry to reconnect · /model to switch ",
+                Style::default()
+                    .fg(theme.error)
+                    .add_modifier(Modifier::BOLD),
+            )]))
+            .render(area, buf);
             return;
         }
 
@@ -115,7 +108,7 @@ impl StatusWidget {
             {
                 "working…".to_string()
             } else {
-                app.phase_label().unwrap_or_else(|| "thinking…".to_string())
+                app.phase_label().unwrap_or_else(|| "reasoning…".to_string())
             };
             let mut spans = vec![
                 Span::styled(
@@ -144,15 +137,15 @@ impl StatusWidget {
                 spans.push(Span::styled(format!(" · {rate:.0} tok/s"), dim));
             }
             spans.push(Span::styled(" · Esc cancels", dim));
-            Widget::render(Line::from(spans), area, buf);
+            Paragraph::new(Line::from_spans(spans)).render(area, buf);
             return;
         }
 
-        Widget::render(
-            Line::from(vec![Span::styled(format!(" {} ", app.hint_line()), dim)]),
-            area,
-            buf,
-        );
+        Paragraph::new(Line::from_spans(vec![Span::styled(
+            format!(" {} ", app.hint_line()),
+            dim,
+        )]))
+        .render(area, buf);
     }
 }
 

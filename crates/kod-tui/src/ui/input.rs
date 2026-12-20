@@ -10,11 +10,11 @@
 
 use crate::app::{InputMode, KodApp};
 use crate::theme::Theme;
-use ratatui::buffer::Buffer;
-use ratatui::layout::Rect;
-use ratatui::style::{Color, Modifier, Style};
-use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Paragraph, Widget};
+use tuvix::{Block, BorderType, Borders, Paragraph};
+use tuvix::buffer::Buffer;
+use tuvix::geometry::Rect;
+use tuvix::style::{Color, Modifier, Style};
+use tuvix::text::{Line, Span};
 
 /// Widget for user input, always docked at the bottom of the screen
 pub struct InputWidget;
@@ -34,11 +34,12 @@ impl InputWidget {
             InputMode::Insert if app.is_multiline_input() => {
                 (" Input · Enter sends · Ctrl+J newline ", theme.accent)
             }
-            InputMode::Insert => (" Input ", Color::Green),
+            InputMode::Insert => (" Input ", theme.tool),
         };
 
         let block = Block::default()
             .borders(Borders::ALL)
+            .border_type(BorderType::Rounded)
             .border_style(Style::default().fg(border))
             .title(Span::styled(
                 title,
@@ -73,8 +74,11 @@ impl InputWidget {
                         .add_modifier(Modifier::BOLD),
                 ));
             }
-            spans.push(Span::styled(hint, Style::default().fg(theme.dim)));
-            lines.push(Line::from(spans));
+            // `hint` is a runtime `&str`: `Span::styled` only takes
+            // `'static` borrows or owned strings, so copy it once via
+            // `Span::shared`.
+            spans.push(Span::shared(hint, Style::default().fg(theme.dim)));
+            lines.push(Line::from_spans(spans));
         } else {
             let view = app.input_view(inner_w);
             let total = view.rows.len();
@@ -97,7 +101,7 @@ impl InputWidget {
                 } else {
                     ""
                 };
-                let mut spans = vec![Span::styled(
+                let mut spans = vec![Span::shared(
                     prompt,
                     Style::default()
                         .fg(theme.accent)
@@ -106,7 +110,7 @@ impl InputWidget {
                 // Horizontal scroll, cursor-anchored: the cursor sits
                 // at the right edge rather than running off it. Only
                 // the cursor row scrolls; other rows render from col 0
-                // (ratatui clips right overflow).
+                // (the paragraph clips right overflow).
                 let cursor_here = row.cursor_cell.filter(|_| show_cursor);
                 let (body, cursor_at, chips) = match cursor_here {
                     Some(cc) => {
@@ -118,7 +122,7 @@ impl InputWidget {
                     None => (row.text.clone(), None, row.chips.clone()),
                 };
                 spans.extend(styled_row(&body, cursor_at, &chips, theme));
-                lines.push(Line::from(spans));
+                lines.push(Line::from_spans(spans));
             }
         }
 
@@ -142,7 +146,7 @@ fn styled_row(
     cursor_at: Option<usize>,
     chips: &[(usize, usize)],
     theme: &Theme,
-) -> Vec<Span<'static>> {
+) -> Vec<Span> {
     let chars: Vec<char> = text.chars().collect();
     // Cell offset of every char boundary; the cursor always sits on
     // one (it maps from a char index upstream).
@@ -155,10 +159,10 @@ fn styled_row(
     }
     let cursor_at = cursor_at.map(|c| c.min(acc));
 
-    let mut out: Vec<Span<'static>> = Vec::new();
+    let mut out: Vec<Span> = Vec::new();
     let mut buf = String::new();
     let mut buf_dim = false;
-    let flush = |out: &mut Vec<Span<'static>>, buf: &mut String, dim: bool| {
+    let flush = |out: &mut Vec<Span>, buf: &mut String, dim: bool| {
         if buf.is_empty() {
             return;
         }

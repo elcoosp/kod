@@ -1,14 +1,17 @@
 use kod_tui::app::{InputMode, KodApp, Message, SLASH_COMMANDS};
 use kod_tui::ui::{AgentPanelWidget, ChatWidget, CompletionsWidget, InputWidget, StatusWidget};
 use kod_types::{MessageId, MessageMetadata, MessageRole};
-use ratatui::backend::TestBackend;
-use ratatui::{Terminal, buffer::Buffer};
+use tuvix::backend::TestBackend;
+use tuvix::buffer::Buffer;
+use tuvix::geometry::{Rect, Size};
+use tuvix::layout::{Constraint, Layout};
+use tuvix::terminal::Terminal;
 
 fn buffer_text(buffer: &Buffer) -> String {
     buffer
-        .content()
+        .content
         .iter()
-        .map(|c| c.symbol().to_string())
+        .map(|c| c.symbol.to_string())
         .collect()
 }
 
@@ -34,10 +37,10 @@ fn test_chat_widget_rendering() {
         sequence: 0,
     });
 
-    let _terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    let _terminal = Terminal::new(TestBackend::new(Size::new(80, 24))).unwrap();
     let widget = ChatWidget::new();
 
-    let area = ratatui::layout::Rect::new(0, 0, 80, 20);
+    let area = Rect::new(0, 0, 80, 20);
     let mut buffer = Buffer::empty(area);
     widget.render(&app, area, &mut buffer);
 
@@ -69,7 +72,7 @@ fn test_agent_panel_rendering() {
 
     let widget = AgentPanelWidget::new();
 
-    let area = ratatui::layout::Rect::new(0, 0, 30, 24);
+    let area = Rect::new(0, 0, 30, 24);
     let mut buffer = Buffer::empty(area);
     widget.render(&app, area, &mut buffer);
 
@@ -84,7 +87,7 @@ fn test_input_widget_rendering() {
 
     let widget = InputWidget::new();
 
-    let area = ratatui::layout::Rect::new(0, 0, 80, 3);
+    let area = Rect::new(0, 0, 80, 3);
     let mut buffer = Buffer::empty(area);
     widget.render(&app, area, &mut buffer);
 
@@ -94,17 +97,17 @@ fn test_input_widget_rendering() {
 
 #[test]
 fn test_widget_layout() {
-    let _terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
-    let area = ratatui::layout::Rect::new(0, 0, 80, 24);
+    let _terminal = Terminal::new(TestBackend::new(Size::new(80, 24))).unwrap();
+    let area = Rect::new(0, 0, 80, 24);
 
-    let layout = ratatui::layout::Layout::default()
-        .direction(ratatui::layout::Direction::Vertical)
-        .constraints([
-            ratatui::layout::Constraint::Length(3),
-            ratatui::layout::Constraint::Min(1),
-            ratatui::layout::Constraint::Length(3),
-        ])
-        .split(area);
+    // tuvix has no `Layout::default().direction().constraints()` builder;
+    // the direction is chosen by the `vertical` / `horizontal` constructor.
+    let layout = Layout::vertical([
+        Constraint::Length(3),
+        Constraint::Min(1),
+        Constraint::Length(3),
+    ])
+    .split(area);
 
     assert_eq!(layout[0].height, 3);
     assert_eq!(layout[1].height, 18);
@@ -119,7 +122,7 @@ fn test_thinking_indicator_visible_while_generating() {
     // Thinking indicator lives in the status bar, not the chat (no duplicate).
     let status = StatusWidget::new();
     let chat = ChatWidget::new();
-    let area = ratatui::layout::Rect::new(0, 0, 80, 10);
+    let area = Rect::new(0, 0, 80, 10);
     let mut buffer = Buffer::empty(area);
     status.render(&app, area, &mut buffer);
     let text = buffer_text(&buffer);
@@ -204,7 +207,7 @@ fn test_completions_popup_renders() {
     app.set_input("/c".to_string());
 
     let widget = CompletionsWidget::new();
-    let area = ratatui::layout::Rect::new(0, 0, 60, 6);
+    let area = Rect::new(0, 0, 60, 6);
     let mut buffer = Buffer::empty(area);
     widget.render(&app, area, &mut buffer);
 
@@ -227,7 +230,7 @@ fn test_chat_scrollbar_appears_on_overflow() {
     }
 
     let widget = ChatWidget::new();
-    let area = ratatui::layout::Rect::new(0, 0, 80, 10);
+    let area = Rect::new(0, 0, 80, 10);
     let mut buffer = Buffer::empty(area);
     widget.render(&app, area, &mut buffer);
 
@@ -256,7 +259,7 @@ fn test_chat_scrollbar_slim_when_scrolled_back() {
     app.scroll_up(15);
 
     let widget = ChatWidget::new();
-    let area = ratatui::layout::Rect::new(0, 0, 80, 10);
+    let area = Rect::new(0, 0, 80, 10);
     let mut buffer = Buffer::empty(area);
     widget.render(&app, area, &mut buffer);
 
@@ -292,7 +295,7 @@ fn test_narrow_window_newest_body_stays_visible() {
     push_msg(&mut app, MessageRole::User, "my newest question here");
 
     let widget = ChatWidget::new();
-    let area = ratatui::layout::Rect::new(0, 0, 30, 8);
+    let area = Rect::new(0, 0, 30, 8);
     let mut buffer = Buffer::empty(area);
     widget.render(&app, area, &mut buffer);
 
@@ -313,7 +316,7 @@ fn test_tool_message_renders_header_row() {
     );
 
     let widget = ChatWidget::new();
-    let area = ratatui::layout::Rect::new(0, 0, 60, 6);
+    let area = Rect::new(0, 0, 60, 6);
     let mut buffer = Buffer::empty(area);
     widget.render(&app, area, &mut buffer);
 
@@ -370,9 +373,6 @@ async fn test_typing_into_search_bar_edits_query() {
 fn test_search_scrolls_target_into_view() {
     use kod_tui::app::KodApp;
     use kod_tui::ui::ChatWidget;
-    use ratatui::Terminal;
-    use ratatui::backend::TestBackend;
-
     let mut app = KodApp::new();
     for i in 0..40 {
         app.push_system_message(&format!("line-{i}-{}", "x".repeat(60)));
@@ -381,20 +381,20 @@ fn test_search_scrolls_target_into_view() {
     assert_eq!(n, 1, "search should find exactly the first message");
     assert!(app.is_searching());
 
-    let backend = TestBackend::new(80, 8);
+    let backend = TestBackend::new(Size::new(80, 8));
     let mut terminal = Terminal::new(backend).unwrap();
     terminal
         .draw(|f| {
-            ChatWidget::new().render(&app, f.area(), f.buffer_mut());
+            ChatWidget::new().render(&app, f.area(), &mut *f.buffer);
         })
         .unwrap();
 
     let visible: String = terminal
         .backend()
         .buffer()
-        .content()
+        .content
         .iter()
-        .map(ratatui::buffer::Cell::symbol)
+        .map(|c| c.symbol.to_string())
         .collect();
     assert!(
         visible.contains("line-0-x"),
@@ -411,7 +411,7 @@ fn test_scroll_to_top_reaches_oldest() {
     app.scroll_to_top();
 
     let widget = ChatWidget::new();
-    let area = ratatui::layout::Rect::new(0, 0, 80, 10);
+    let area = Rect::new(0, 0, 80, 10);
     let mut buffer = Buffer::empty(area);
     widget.render(&app, area, &mut buffer);
 
@@ -434,7 +434,7 @@ fn test_assistant_message_has_rounded_border() {
     push_msg(&mut app, MessageRole::Assistant, "bordered reply");
 
     let widget = ChatWidget::new();
-    let area = ratatui::layout::Rect::new(0, 0, 60, 10);
+    let area = Rect::new(0, 0, 60, 10);
     let mut buffer = Buffer::empty(area);
     widget.render(&app, area, &mut buffer);
 
@@ -455,7 +455,7 @@ fn test_no_clock_timestamps_in_chat() {
     let stamp = app.messages()[0].timestamp.format("%H:%M").to_string();
 
     let widget = ChatWidget::new();
-    let area = ratatui::layout::Rect::new(0, 0, 60, 12);
+    let area = Rect::new(0, 0, 60, 12);
     let mut buffer = Buffer::empty(area);
     widget.render(&app, area, &mut buffer);
 
@@ -478,7 +478,7 @@ fn test_streaming_and_finished_share_border_frame() {
     app.add_response_chunk("half written");
 
     let widget = ChatWidget::new();
-    let area = ratatui::layout::Rect::new(0, 0, 60, 10);
+    let area = Rect::new(0, 0, 60, 10);
     let mut buffer = Buffer::empty(area);
     widget.render(&app, area, &mut buffer);
     let live = buffer_text(&buffer);
@@ -526,7 +526,7 @@ fn test_messages_render_in_chronological_order() {
     });
 
     let widget = ChatWidget::new();
-    let area = ratatui::layout::Rect::new(0, 0, 60, 12);
+    let area = Rect::new(0, 0, 60, 12);
     let mut buffer = Buffer::empty(area);
     widget.render(&app, area, &mut buffer);
 
@@ -582,8 +582,8 @@ mod widget_overlays {
     use kod_tui::app::{PendingApproval, PendingApprovalBatch, PendingQuestion};
     use kod_tui::ui::{ApprovalWidget, HelpWidget, QuestionWidget};
 
-    fn rect(w: u16, h: u16) -> ratatui::layout::Rect {
-        ratatui::layout::Rect::new(0, 0, w, h)
+    fn rect(w: u16, h: u16) -> Rect {
+        Rect::new(0, 0, w, h)
     }
 
     fn approval_item(id: u64, tool: &str, summary: &str) -> PendingApproval {
@@ -818,14 +818,14 @@ mod header_and_status {
     use kod_tui::ui::{HeaderWidget, StatusWidget};
 
     fn render_header(app: &KodApp, w: u16) -> String {
-        let area = ratatui::layout::Rect::new(0, 0, w, 1);
+        let area = Rect::new(0, 0, w, 1);
         let mut buf = Buffer::empty(area);
         HeaderWidget::new().render(app, area, &mut buf);
         buffer_text(&buf)
     }
 
     fn render_status(app: &KodApp, w: u16) -> String {
-        let area = ratatui::layout::Rect::new(0, 0, w, 1);
+        let area = Rect::new(0, 0, w, 1);
         let mut buf = Buffer::empty(area);
         StatusWidget::new().render(app, area, &mut buf);
         buffer_text(&buf)
@@ -1104,13 +1104,13 @@ fn approval_popup_legend_survives_a_wide_diff() {
             arguments: serde_json::json!({}),
         }],
     });
-    let area = ratatui::layout::Rect::new(0, 0, 100, 30);
-    let mut buffer = ratatui::buffer::Buffer::empty(area);
+    let area = Rect::new(0, 0, 100, 30);
+    let mut buffer = Buffer::empty(area);
     ApprovalWidget::new().render(&app, area, &mut buffer);
     let text: String = buffer
-        .content()
+        .content
         .iter()
-        .map(|c| c.symbol().to_string())
+        .map(|c| c.symbol.to_string())
         .collect();
     assert!(
         text.contains("approve"),
@@ -1127,8 +1127,8 @@ fn test_input_widget_keeps_overflow_cursor_visible() {
     let mut app = KodApp::new();
     app.set_input_mode(InputMode::Insert);
     app.set_input("x".repeat(700));
-    let area = ratatui::layout::Rect::new(0, 0, 80, 10);
-    let mut buffer = ratatui::buffer::Buffer::empty(area);
+    let area = Rect::new(0, 0, 80, 10);
+    let mut buffer = Buffer::empty(area);
     InputWidget::new().render(&app, area, &mut buffer);
     let text = buffer_text(&buffer);
     assert!(text.contains("▌"), "cursor must be visible: {text}");
@@ -1136,9 +1136,9 @@ fn test_input_widget_keeps_overflow_cursor_visible() {
     // carries the tail of the input, not its head: the head must
     // have scrolled out.
     let rows: Vec<String> = buffer
-        .content()
+        .content
         .chunks(80)
-        .map(|row| row.iter().map(|c| c.symbol().to_string()).collect())
+        .map(|row| row.iter().map(|c| c.symbol.to_string()).collect())
         .collect();
     let last_content = &rows[rows.len() - 2];
     assert!(
@@ -1159,8 +1159,8 @@ fn test_input_widget_collapses_large_paste_to_chip() {
     app.insert_paste(&payload);
     // Full text is what would submit.
     assert_eq!(app.input(), &payload);
-    let area = ratatui::layout::Rect::new(0, 0, 80, 10);
-    let mut buffer = ratatui::buffer::Buffer::empty(area);
+    let area = Rect::new(0, 0, 80, 10);
+    let mut buffer = Buffer::empty(area);
     InputWidget::new().render(&app, area, &mut buffer);
     let text = buffer_text(&buffer);
     assert!(

@@ -13,11 +13,10 @@
 //! message list is re-sorted each frame by `sequence`.
 
 use std::cell::RefCell;
-use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
-use std::hash::{Hash, Hasher};
 
 use kod_types::MessageId;
+use xxhash_rust::xxh3::xxh3_64;
 
 /// A cache entry: the inputs that can change a message's wrapped row
 /// count, plus the row count itself and the tail-blank flag the
@@ -40,7 +39,7 @@ struct Entry {
     /// `insert_with_lines`; `None` when a caller stored just the
     /// measurement (`insert` path). `Arc` so the render pass shares
     /// it with no deep clone.
-    lines: Option<std::sync::Arc<Vec<ratatui::text::Line<'static>>>>,
+    lines: Option<std::sync::Arc<Vec<tuvix::text::Line>>>,
 }
 
 /// Per-frame cache of message row counts.
@@ -122,7 +121,7 @@ impl RenderCache {
     ) -> Option<(
         usize,
         bool,
-        std::sync::Arc<Vec<ratatui::text::Line<'static>>>,
+        std::sync::Arc<Vec<tuvix::text::Line>>,
     )> {
         self.seen.insert(id.clone());
         let e = self.entries.get(id)?;
@@ -141,7 +140,7 @@ impl RenderCache {
         width: u16,
         rows: usize,
         tail_blank: bool,
-        lines: std::sync::Arc<Vec<ratatui::text::Line<'static>>>,
+        lines: std::sync::Arc<Vec<tuvix::text::Line>>,
     ) {
         self.seen.insert(id.clone());
         self.entries.insert(
@@ -179,14 +178,13 @@ impl RenderCache {
     }
 }
 
-/// Stable content hash used by the cache. `DefaultHasher` is fine
-/// here: the value is never persisted, never compared across
-/// processes, and a collision only costs a re-measure.
+/// Stable content hash used by the cache. xxh3 is an order of
+/// magnitude faster than `DefaultHasher` (SipHash) on short strings;
+/// the value is never persisted, never compared across processes,
+/// and a collision only costs a re-measure.
 #[must_use]
 pub fn hash_content(s: &str) -> u64 {
-    let mut h = DefaultHasher::new();
-    s.hash(&mut h);
-    h.finish()
+    xxh3_64(s.as_bytes())
 }
 
 thread_local! {

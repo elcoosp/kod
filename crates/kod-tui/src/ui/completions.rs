@@ -5,11 +5,12 @@
 //! on the app decides the exact list so Tab-cycling and the popup agree.
 
 use crate::app::{CompletionKind, KodApp};
-use ratatui::buffer::Buffer;
-use ratatui::layout::Rect;
-use ratatui::style::{Modifier, Style};
-use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Clear, List, ListItem, ListState, Widget};
+use tuvix::{Block, Borders, Clear, List, ListItem, ListState};
+use tuvix::buffer::Buffer;
+use tuvix::geometry::Rect;
+use tuvix::style::{Modifier, Style};
+use tuvix::text::{Line, Span};
+use tuvix::widget::{RenderWidget, Widget};
 
 /// Popup widget showing available completions above the input
 pub struct CompletionsWidget;
@@ -67,7 +68,7 @@ impl CompletionsWidget {
         let list_items: Vec<ListItem> = items
             .iter()
             .map(|(name, desc)| {
-                ListItem::new(Line::from(vec![
+                ListItem::new(Line::from_spans(vec![
                     Span::styled(
                         format!(" {name} "),
                         Style::default()
@@ -101,8 +102,11 @@ impl CompletionsWidget {
             )
             .highlight_symbol("▶ ");
 
-        Clear.render(area, buf);
-        ratatui::widgets::StatefulWidget::render(list, area, buf, &mut state);
+        Widget::render(Clear, area, buf);
+        // Tuvix lists render through the unified `RenderWidget`
+        // contract (`render(self, area, buf, state)`), not the old
+        // `StatefulWidget::render`.
+        list.render(area, buf, &mut state);
     }
 }
 
