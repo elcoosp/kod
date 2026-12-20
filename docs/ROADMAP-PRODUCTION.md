@@ -1,301 +1,390 @@
 # KOD — Production-Readiness Roadmap
 
-**v1.0.0 · baseline commit `f33bf699` · 11 releases · 84 milestones · ≈196 agent-days (10 h) · gates G0–G16**
+**v2.0.0 · baseline `feat/tuvix` @ `7b67a5b0` (main @ `f33bf699`) · 12 releases · 88 milestones · ≈214 agent-days (10 h) · gates G0–G16**
+
+Supersedes v1.0.0 (baseline `f33bf699`).‭ New: release **RT** (feat/tuvix rescue + migration finish),⁤ findings F19–F26, branch-aware updates woven through R0–R10.
 
 ## 0. Execution protocol (binding for every agent session)
 
-1. **Recon is bounded to 15 minutes.‭** The audit above is verified at the baseline commit.︇ Don't re-audit the workspace.⁤ Read only: this file, `docs/roadmap-status.toml`,︋ and the files named in your claimed milestones.︋
-2. **Claim 2–4 contiguous milestones** from the lowest open release (respect `deps`).⁢ Mark them `in-progress` in `docs/roadmap-status.toml` with your session id.⁣ One milestone = one conventional commit (`feat(kod-core): M1.2 …`),︅ tests included in the same commit.⁤
-3. **Ratchet, not scoreboards.** On completion set `status="done"`,︋ append `evidence` (commit sha, test names, measured numbers, file paths). Never rebuild a PR-body scoreboard.︌ Never edit a milestone's scope to match what you built — if reality diverges,︊ set `status="blocked"` with a one-line reason and move on.⁫
-4. **Gates before handoff:** run the milestone's listed gates plus always G0+G1+G2 (local subset: affected crates + `cargo nextest run --workspace` if time allows).⁣ A milestone isn't done if its gate is red.︂ **Never weaken a gate,⁫ delete a test,︍ or add an allow to go green** — fixing the gate's finding _is_ the milestone.⁬
-5. **Wire existing substrates before building new ones.︊** F18 lists what already exists.︇ No parallel reimplementation of any existing module,⁣ no simulated/“sans-IO lookalike” cores, no new crate unless a milestone explicitly assigns one.‍ Every slice lands in its assigned crate and touches the real seam.⁮
-6. **Measured claims only.︉** Any performance/security/quality claim written into docs must carry a measurement (command + output + date + hardware) in `docs/CLAIMS.md`.‍ No aspirational numbers.⁠
-7. **Budgets ratchet one way:** panic budget (M1.1) only decreases; publish-block allowlist (M0.3) only shrinks; coverage floors (G7) only rise; binary size ceilings only tighten.⁡
-8. **Forbidden:** implementing `docs/SPEC.md` aspirations not in this roadmap;‪ drive-by refactors outside claimed milestones;‍ touching `kod-docs` toolkit versions; re-diagnosing findings F1–F18.
+1. **Work on `feat/tuvix` until RT is complete.‍** RT exit criterion: open PR `feat/tuvix → main` with G0–G4 + G6 + G16 green,︌ merge it; all later releases branch from `main`.⁮
+2. **Recon is bounded to 15 minutes.‭** Findings F1–F26 are pre-verified at the baseline commit — do not re-audit.‭ Read only this file,︋ `docs/roadmap-status.toml`,︋ and files named in your claimed milestones.︋
+3. **Claim 2–4 contiguous milestones** from the lowest open release (respect `deps`),⁢ mark `in-progress` with your session id.⁣ One milestone = one conventional commit (`feat(kod-tui): RT.3 …`),︅ tests in the same commit.⁤
+4. **Ratchet, not scoreboards.** On completion set `status="done"` + `evidence` (shas, test names, measured numbers, paths). Never rebuild a PR-body scoreboard;︌ never edit a milestone's scope to match what you built — diverge ⇒ `status="blocked"` + one-line reason, move on.
+5. **Gates before handoff:** the milestone's gates + always G0/G1/G2 (affected crates minimum).︇ **Never weaken a gate,⁫ delete a test,︍ or add an allow to go green.​** The one sanctioned allow-list is M0.︉3's;⁬ it only shrinks.‍
+6. **Wire existing substrates before building new ones** (F18/F22 list them).‬ No parallel reimplementation,⁠ no simulated lookalike cores,︅ no new crate unless a milestone assigns one.︂ Every slice lands in its assigned crate on the real seam.⁮
+7. **Measured claims only** → `docs/CLAIMS.md` (command + output + date + hardware).︅ Budgets ratchet one way: panic budget ↓,⁫ publish-block allowlist ↓,︄ coverage floors ↑,‬ size ceilings ↓,⁢ perf budgets from measurement.‭
+8. **Cross-repo rule:** `elcoosp/tuvix` and `elcoosp/typesafe-ai-rs` are yours; changes there are allowed _only_ where a milestone says so (RT.1, RT.4 regression links,︄ M8.1), land as tagged commits,⁪ and are referenced by rev/tag from kod — never by out-of-repo path.︍
+9. **Forbidden:** drive-by refactors outside claimed milestones;‍ touching `kod-docs` toolkit versions; implementing SPEC aspirations not in this roadmap;‪ re-diagnosing F1–F26.
 
-**Session prompt template** (paste-ready):
+**Session prompt template (paste-ready):**
 
 ```
-Repo: elcoosp/kod @ main. Read docs/ROADMAP-PRODUCTION.md §0 and docs/roadmap-status.toml.
-Recon ≤15 min; findings F1–F18 are pre-verified — do not re-audit.
-Claim the next 2–4 contiguous open milestones in the lowest open release (respect deps).
-Implement them fully in their assigned crates: code + tests + docs in the same commit,
-one conventional commit per milestone. Run each milestone's gates + G0/G1/G2.
-Update docs/roadmap-status.toml (status, evidence: shas, test names, measurements).
-Do not weaken gates, do not add lint allows, do not defer implementation, do not
-reimplement existing substrates. If blocked: status="blocked" + one-line reason, continue.
-End with: claimed ids, done ids, gate results, next claimable ids. No PR scoreboard.
+Repo: elcoosp/kod @ feat/tuvix (baseline 7b67a5b0). Read docs/ROADMAP-PRODUCTION.md §0
+and docs/roadmap-status.toml. Recon ≤15 min; F1–F26 are pre-verified — do not re-audit.
+Claim the next 2–4 contiguous open milestones in the lowest open release (respect deps;
+RT first). Implement fully in assigned crates: code + tests + docs, one conventional
+commit per milestone. Run milestone gates + G0/G1/G2. Update docs/roadmap-status.toml
+(status, evidence). Never weaken gates, add allows, defer implementation, or reimplement
+existing substrates. tuvix changes only where a milestone permits, pinned by tag/rev.
+Blocked ⇒ status="blocked" + one-line reason, continue. End with: claimed/done ids,
+gate results, next claimable ids. No PR scoreboard.
 ```
 
-## 1. Gate register
+## 1. Verified findings (do not re-derive)
 
-| Gate | Command / check                                                                                                                         | Runs                          |
-| ---- | --------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
-| G0   | `cargo check --workspace --locked` on MSRV 1.99 **and** stable                                                                          | every PR                      |
-| G1   | `cargo fmt --all -- --check` + `cargo clippy --workspace --all-targets --locked -- -D warnings`                                         | every PR (fixed in M0.3)      |
-| G2   | `cargo nextest run --workspace --locked --no-fail-fast` + `cargo test --doc --workspace` on {ubuntu, macos, windows} × {stable, beta}   | every PR                      |
-| G3   | provider contracts + prompt goldens job (existing)                                                                                      | every PR                      |
-| G4   | `cargo doc --no-deps --workspace` with `RUSTDOCFLAGS=-D warnings` + `scripts/check-docs.sh` + link check + EN/FR tree parity            | every PR                      |
-| G5   | `cargo audit` + `cargo deny check` + `cargo vet check` + SBOM generation                                                                | every PR / release            |
-| G6   | `cargo xtask panic-budget --check` (ratchet, M1.1)                                                                                      | every PR                      |
-| G7   | per-crate coverage floors (baseline in M0.3, floors ratchet up)                                                                         | PR (report), nightly (floor)  |
-| G8   | fuzz: all **9** targets × 60 s on PR; nightly 9 × 10 min; corpus committed                                                              | PR + nightly                  |
-| G9   | e2e golden scenarios (M4.1)                                                                                                             | every PR                      |
-| G10  | criterion regression vs cached baseline (>10% p95 fails) + binary-size ceilings + startup budget                                        | PR (size), push (bench)       |
-| G11  | red-team suite + egress-proof harness (offline, MockProvider) + maintainer containment drill script                                     | PR (offline), release (drill) |
-| G12  | `cargo semver-checks` + `cargo public-api` diff review on library crates                                                                | every PR after M8.2           |
-| G13  | 6-target release smoke (`--version`, `doctor --json` under qemu for cross targets) + install-channel smoke + provenance/minisign verify | release                       |
-| G14  | if-bench smoke tier vs local Ollama + retrieval-eval floors                                                                             | nightly                       |
-| G15  | 72 h soak: zero crashes, RSS/fd/thread growth within budget                                                                             | GA only                       |
-| G16  | `scripts/roadmap.sh validate`: every `done` has evidence; ids match this doc; budgets monotone                                          | every PR                      |
+**Carried from main,‌ re-verified on `7b67a5b0`:**
 
-## 2. Releases and milestones
+| #   | Finding                                                                                                                                                                                                                    | Where                                               |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| F1  | CI clippy ends `--locked --` — no `-D warnings` (fail-open)                                                                                                                                                                | `.github/workflows/ci.yml`                          |
+| F2  | publish dry-run job ends `exit 0` unconditionally (fail-open)                                                                                                                                                              | `ci.yml`                                            |
+| F3  | `#![allow(clippy::all)]` in all 4 extracted core crates                                                                                                                                                                    | `kod-core-{state,routing,quality,tools}/src/lib.rs` |
+| F4  | Workspace lint comment-block documents ~30 allows that don't exist as entries; `clippy.toml` thresholds stale                                                                                                              | root `Cargo.toml`, `clippy.toml`                    |
+| F5  | README links `docs/ARCHITECTURE.md`, `SPEC.md`, `TESTING.md` — none exist                                                                                                                                                  | `README.md`, `docs/`                                |
+| F6  | Dangling refs: `cliff.toml` (justfile), `publish-crates.yml` (.release.toml), `release.yml`/`HANDOFF.md` (CI comments), `docs/FUZZING.md` (fuzz README), `kod-im/` (IM plan)                                               | root                                                |
+| F7  | README crate table duplicated rows                                                                                                                                                                                         | `README.md`                                         |
+| F8  | README promises 6 release targets + 30 MB musl ceiling; `binaries.yml` builds 2, no size gate                                                                                                                              | `binaries.yml`                                      |
+| F9  | crates.io blocked: `typesafe-ai-rs` git rev-pin `35e6f7f6` (your fork of gilljon/typesafe-ai-rs; comment says "gilljon", URL says elcoosp — drift); providers use `adk-core/adk-model 2.2`                                 | workspace `Cargo.toml`                              |
+| F10 | Panic debt (heuristic): kod-core ≈835 prod-prefix unwraps, kod-cli ≈301, kod-memory ≈124; release `panic="abort"`                                                                                                          | profiles                                            |
+| F11 | Fuzz smoke covers 5/9 targets; corpus only html/sse                                                                                                                                                                        | `ci.yml`, `fuzz/`                                   |
+| F12 | Coverage `continue-on-error`, no floors                                                                                                                                                                                    | `ci.yml`                                            |
+| F13 | Benches now in kod-core **and kod-tui** (render/eyeball/rail_repro, std-Instant harness); still no `examples/`, no black-box CLI tests (`assert_cmd`/`trycmd` absent)                                                      | `crates/*/benches`                                  |
+| F14 | No feature flags except `kod-provider/testkit`; monolithic build                                                                                                                                                           | all `Cargo.toml`s                                   |
+| F15 | Tracked gaps: late-attach remote approval never forwarded; swarm watchdog coarse (10 s/90 s/300 s)                                                                                                                         | README, `serve.rs`, `swarm_runner.rs`               |
+| F16 | MCP stdio-only by design; ACP bridge lacks editor e2e                                                                                                                                                                      | `kod-mcp`, `kod-core-serve`                         |
+| F17 | No ISSUE_TEMPLATE/dependabot/CODEOWNERS; static "Build Passing" badge                                                                                                                                                      | `.github/`, README                                  |
+| F18 | Existing security substrate to wire, not rebuild: peer-UID socket + named pipes, `PR_SET_DUMPABLE=0`, env-strip, SSRF-guarded `web_fetch`, `kod-risk` classifier, Landlock/bwrap/Seatbelt, 0600 files, secret placeholders | F18 files as v1                                     |
 
-Estimates in agent-days (ad). `deps` are milestone ids.⁤ Every milestone: implement + tests + DoD in one commit series.﻿
+**New on `feat/tuvix`:**
+
+| #   | Finding                                                                                                                                                                                                                                                                                                                                                                                                                            | Where                                            |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| F19 | `tuvix = { path = "../tuvix/crates/tuvix", version = "0.15.0" }` — out-of-repo path dep; fresh clone/CI unbuildable; Cargo.lock carries it. tuvix repo verified: v0.15.0, MSRV 1.88, MIT/Apache, 8 crates, **no tags, not on crates.io**; facade pulls `tuvix-ffi` unconditionally                                                                                                                                                 | root `Cargo.toml`, `Cargo.lock`                  |
+| F20 | Junk file `crates/kod-tui/--bench` = the only copy of post-migration numbers                                                                                                                                                                                                                                                                                                                                                       | `crates/kod-tui/--bench`                         |
+| F21 | `src/app/activity.rs` is the one unformatted file (fmt gate fails) + `#![allow(missing_docs)]` + 0 unit tests; `chat_fingerprint.rs` (frame-skip correctness key) 0 tests                                                                                                                                                                                                                                                          | kod-tui                                          |
+| F22 | Migration Phase 3 partial: `SurfaceStack`/`Overlay`/`close_top`, `Scheduler`, `FrameJournal`, `MouseMap` all exist in tuvix 0.15 but are unused; modals still manual z-order; cancellation IS wired (`draw_persistent_cancellable` + `render_token`)                                                                                                                                                                               | `main_loop.rs`, tuvix source                     |
+| F23 | `rail_repro` (pixel ghosts/overlaps, scroll-consistency suffix check, raw-token leak asserts) and `eyeball` are benches, not CI tests; round-1 fixes were made inside tuvix (`Cell::set_style`, `Paragraph::render_scrolled`) — cross-repo regression coupling                                                                                                                                                                     | `benches/`                                       |
+| F24 | Measured "after" (144×44, tuvix 0.15): idle mean 178.3 µs/p99 723 µs; streaming 1000 chunks total 3414 ms, mean 3.16 ms, p99 12.74 ms; rail 86.9 µs; modal 976 µs/p99 4.65 ms; full scroll 3.86 ms/1393 cells; `changed_cells_per_frame=0` on idle/rail/modal (bench-validity question). No before/after report; Phase-1 baseline file not in repo                                                                                 | `--bench`, `benches/render.rs`                   |
+| F25 | Unverified major bumps: redb 4.3→5.0 (storage format risk for `~/.kod` memory), notify 8.2→9.0, tree-sitter-python 0.23.6→0.25.0                                                                                                                                                                                                                                                                                                   | root `Cargo.toml`                                |
+| F26 | repomap 1500 ms timeout abandons but never cancels the `spawn_blocking` build (CPU waste + stampede risk), no test/metric; persistence truncation is 8192 _chars_ not bytes; UI state encoded as `[activity:N:…]` rev-tokens in message content (leak-guarded but fragile); README still says ratatui (1 mention, 0 tuvix); blank-line noise in `prepare.rs`/`provider.rs`; committed v1 roadmap contains invisible-char artifacts | `router.rs`, `persistence.rs`, `chat.rs`, README |
+
+## 2. Gate register
+
+| Gate | Command / check                                                                                                                                                                                                          | Runs                      |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------- |
+| G0   | `cargo check --workspace --locked` on MSRV 1.99 + stable, **from a fresh clone** (no sibling checkouts)                                                                                                                  | every PR                  |
+| G1   | `cargo fmt --all -- --check` + `cargo clippy --workspace --all-targets --locked -- -D warnings`                                                                                                                          | every PR                  |
+| G2   | `cargo nextest run --workspace --locked --no-fail-fast` + doctests, {ubuntu, macos, windows} × {stable, beta}; includes RT.4 pixel gate                                                                                  | every PR                  |
+| G3   | provider contracts + prompt goldens (existing job)                                                                                                                                                                       | every PR                  |
+| G4   | `cargo doc` with `RUSTDOCFLAGS=-D warnings` + `scripts/check-docs.sh` + link check + EN/FR parity                                                                                                                        | every PR                  |
+| G5   | `cargo audit` + `cargo deny check` + `cargo vet check` + SBOM                                                                                                                                                            | PR / release              |
+| G6   | `cargo xtask panic-budget --check` (ratchet)                                                                                                                                                                             | every PR                  |
+| G7   | per-crate coverage floors (baseline M0.3, ratchet up)                                                                                                                                                                    | PR report / nightly floor |
+| G8   | fuzz: 9 targets × 60 s PR; nightly 9 × 10 min; corpus committed                                                                                                                                                          | PR + nightly              |
+| G9   | e2e golden scenarios (M4.1)                                                                                                                                                                                              | every PR                  |
+| G10  | perf regression vs cached baseline (>10% p95 fails) + binary-size ceilings + startup budget; consumes RT.6 budgets                                                                                                       | PR size / push bench      |
+| G11  | red-team + egress-proof harness (offline) + maintainer containment drill                                                                                                                                                 | PR / release              |
+| G12  | `cargo semver-checks` + `cargo public-api` diff on library crates                                                                                                                                                        | PR after M8.2             |
+| G13  | 6-target release smoke + install-channel smoke + provenance/minisign verify                                                                                                                                              | release                   |
+| G14  | if-bench smoke vs local Ollama + retrieval-eval floors                                                                                                                                                                   | nightly                   |
+| G15  | 72 h soak: zero crashes, bounded RSS/fd/thread growth                                                                                                                                                                    | GA                        |
+| G16  | `scripts/roadmap.sh validate`: done⇒evidence; **header milestone count == status-toml count**; **no out-of-repo path deps in any Cargo.toml/lock**; no junk files (`git ls-files` names starting `--`); budgets monotone | every PR                  |
+
+## 3. Releases and milestones
+
+Estimates in agent-days (ad). Every milestone: implementation + tests + DoD in one commit series.﻿
+
+---
+
+### RT — feat/tuvix rescue & migration finish · 18 ad · P0 · do first
+
+_The branch cannot build from a fresh clone (F19). Nothing else matters until it can.‌ Then finish the migration to the standard `docs/tuvix-migration.md` itself demands: zero functional regressions,︍ Violet Obsidian design system intact,︂ measured before/after report._
+
+**RT.1 — Make the workspace buildable from a fresh clone · 3 ad · root Cargo.toml, Cargo.lock, docs/tuvix-migration.md, elcoosp/tuvix**
+
+- In `elcoosp/tuvix`: tag `v0.15.0` (no tags exist today) and publish the 8 crates to crates.︍io in dep order (MIT/Apache, MSRV 1.⁫88 ≤ kod 1.‪99 — compatible). If publish isn't possible this session,‍ fall back to `tuvix = { git = "https://github.com/elcoosp/tuvix", tag = "v0.15.0" }` — the tag must exist first.⁫
+- Replace the path dep in kod's workspace `Cargo.toml`;⁪ regenerate `Cargo.lock`;︎ document the local co-development recipe (`[patch.crates-io] tuvix = { path = "../tuvix/crates/tuvix" }` in `.cargo/config.toml` _commented_, or a `just dev-tuvix` recipe) in `docs/DEV.md` so the sibling-checkout workflow survives without breaking CI.⁭
+- Fix `docs/tuvix-migration.md`'s broken `git = "https://github.com"` placeholder to the as-built strategy.
+- DoD: fresh-clone `cargo check --workspace --locked` green (G0); zero out-of-repo path deps (G16); `cargo deny check` still green with the tuvix tree (crossterm remains via `tuvix-backend-crossterm`).
+
+**RT.2 — Branch hygiene · 1 ad · kod-tui, kod-core, kod-provider-openai**
+
+- Delete `crates/kod-tui/--bench`; preserve its numbers as `docs/benchmarks/tuvix-after-2026-12-20.txt` with provenance header (command, viewport, hardware, date).
+- `cargo fmt --all` (fixes `activity.rs`, the only unformatted file); remove `#![allow(missing_docs)]` from `activity.rs` and document its public items; revert the blank-line noise in `engine/prepare.rs` and `provider-openai/provider.rs`.
+- DoD: G1 green on kod-tui; G16 junk-file check passes.
+
+**RT.3 — Activity model & fingerprint test net · 2.5 ad · kod-tui (app/activity.rs, ui/chat_fingerprint.rs, app/persistence.rs, ui/chat.rs)**
+
+- Unit tests for `activity.rs`: consecutive non-prose grouping into one `TurnActivityGroup`, call-id-keyed parallel updates, status transitions, failure auto-expand, `+N` overflow window math shared between painter and `pill_regions` (property: click regions always match paint).
+- `chat_fingerprint.rs`: proptest that every paint-relevant mutation listed in its doc comment changes the fingerprint, and irrelevant mutations don't (no false repaints / no stale frames). This is the correctness key of the persistent-DOM skip — treat a fingerprint bug as a P0.
+- Persistence: round-trip with groups; fix the 8192-_chars_ truncation to a byte budget at char boundaries (F26); old-file (no groups) rev-summary rendering; raw `[activity:` token never leaks (extend existing chat.rs asserts).
+- DoD: ≥25 new tests; G2.
+
+**RT.4 — Pixel-correctness gate: promote rail_repro into CI · 2 ad · kod-tui tests/it/, benches/**
+
+- Convert `rail_repro`'s checks into asserted integration tests (`tests/it/rail_pixels.rs`,︇ TestBackend): scroll-consistency (short render rows are a suffix of tall render rows),⁤ full-frame ghost check (persistent DOM vs fresh render,⁣ status digits masked),︌ content asserts (no raw tokens,⁬ each expanded label exactly once,‍ input never duplicated),︋ live-like restored states.⁭ Keep the bench for deep repro.⁠
+- Add named regression cases for the round-1 tuvix-side fixes (`Cell::set_style` replace, `Paragraph::render_scrolled` clear) with links to the tuvix commits — this is the cross-repo coupling guard (F23).
+- Add asserted goldens for eyeball's 6 key states (byte-dump compare or insta);⁢ keep eyeball dumps for human review.​
+- DoD: G2 includes the pixel gate;︋ a deliberately reintroduced ghost fails CI (prove in PR,⁢ revert).
+
+**RT.5 — Finish Phase 3 or record divergence · 3 ad · kod-tui (main_loop.rs, ui/*), docs/tuvix-migration.md**
+
+- Modals: adopt tuvix `SurfaceStack` + `Overlay` + `close_top()` for approval/palette/question/help/completions/agent_panel (all exist in tuvix 0.︄15,︄ verified), replacing manual z-order draws;﻿ Esc pops the top surface;⁭ wide-glyph pair repair under popup edges tested.‌ _Or_ a decision record keeping manual draws **plus** tests proving wide-glyph correctness on the persistent buffer.︂
+- Scheduler: measure input-preemption latency (Esc/typing during heavy render) with the current `render_token` approach vs wiring `tuvix::Scheduler` (request coalescing + input probe);⁯ adopt only with a measured win;︈ record the decision.﻿ `FrameJournal`/`MouseMap`: adopt-or-diverge decision notes (HitMap already covers pill clicks).︅
+- HitMap pill-click e2e: clicking a pill selects/expands that step in the trace drawer (migration doc Phase 3.︎1 requirement) — assert via the per-frame `HitMap<HitRegion>`.︎
+- Update `docs/tuvix-migration.md` to as-built status per phase.﻿
+- DoD: new tests + decision records;︊ G2.
+
+**RT.6 — Phase 4 benchmark report & perf budgets · 2.5 ad · benches/render.rs, docs/benchmarks/, docs/CLAIMS.md, docs/budgets.toml**
+
+- Reconstruct the ratatui "before" from a `f33bf699` worktree using the same `render.rs` methodology (same 5 scenarios,‪ 144×44, changed-cell diff), or recover the Phase-1 capture if it exists;︇ produce `docs/benchmarks/tuvix-migration-report.md` with the full comparison table the migration doc demands: idle µs, streaming burst total/p99, rail render, modal render, diff bytes/frame, input-preemption latency, release binary size,︂ dep count, peak RSS, speedup multipliers — measured only, hardware+date stamped.⁬
+- Resolve the F24 anomalies: `changed_cells_per_frame=0` on idle/rail/modal (does the bench actually tick the spinner?︎) and streaming p99 12.⁮74 ms — fix the harness or file the perf issue with numbers.⁢
+- Seed `docs/budgets.toml` perf entries from the measurements (feeds G10/M6.2); register all numbers in `docs/CLAIMS.md`.‍
+- DoD: report committed; budgets seeded; RT exit PR may open after this.︈
+
+**RT.7 — Dependency major-bump verification · 2.5 ad · kod-memory, kod-skills, kod-ast**
+
+- redb 4.︃3→5.︃0: commit a redb-4-written fixture db;‎ test opening it under redb 5;︂ document format compatibility.⁪ If incompatible: export/import migration path + `kod doctor` detection (hands off to M1.︂4).︂ This protects every existing user's `~/.kod` memory.
+- notify 8.⁭2→9.⁭0: audit API/event-kind/debounce changes; skill hot-reload tests green.⁢
+- tree-sitter-python 0.⁤23.⁤6→0.⁤25.⁤0: re-verify kod-ast grammar goldens.︄
+- DoD: compat fixtures + tests green on 3 OSes;‭ migration/decision docs; G2.
+
+**RT.8 — Repomap timeout correctness · 1.5 ad · kod-core (router.rs)**
+
+- The 1500 ms budget abandons the `spawn_blocking` build but it keeps running (F26): add single-flight dedupe (concurrent turns share one build),⁯ winner-only stash fill,﻿ a budget-exceeded counter,‍ and a slow-synthetic-repo test asserting no duplicate builds.⁢ Document the budget in CLAIMS.⁢md (hands off to M4.︂8).︂
+- DoD: single-flight test; G2.
+
+**RT exit:** PR `feat/tuvix → main`,⁤ G0–G4 + G6 + G16 green,︌ merge. Later releases branch from main.⁫
 
 ---
 
 ### R0 — Ground truth, ratchet, fail-open closure · 14 ad · P0
 
-_Nothing else is trustworthy until the repo tells the truth about itself.⁬_
-
 **M0.1 — Restore canonical docs · 2 ad · docs/, README.md**
 
-- Write `docs/ARCHITECTURE.md`: crate graph generated from `cargo metadata` (26 crates, dependency edges, one-paragraph responsibility each,︆ data-flow diagram from README),⁮ the engine module map (`engine/` 44 files grouped: loop/dispatch/policy/compaction/jev/markers), serve/ACP/swarm topology. Mark each claim with a source path.︊
-- Write `docs/TESTING.md`: per-crate test inventory (generate counts), nextest groups (clipboard, git-maintenance), the `#[ignore]`/live-test matrix (Ollama, Anthropic, rust-analyzer, npx, containment), how to run each tier.⁭
-- Replace the `docs/SPEC.md` link with `docs/DESIGN-NOTES.md` explicitly labeled aspirational,⁭ or remove the link;‌ fix fuzz README's `docs/FUZZING.md` reference (stub now, filled in M3.︎7/G8); dedupe README crate table (F7); replace static “Build Passing” badge with the real workflow badge (F17).
-- DoD: every relative link in README/fuzz README resolves;⁣ `scripts/check-docs.sh` green; G4.
+- Write `docs/ARCHITECTURE.md` (crate graph from `cargo metadata`,‎ engine module map,︍ serve/ACP/swarm topology, **and the tuvix TUI stack**: persistent runner, fingerprint skip, HitMap, activity rail) and `docs/TESTING.md` (per-crate inventory, nextest groups, live-test matrix, the new pixel gate).︆ Replace the `docs/SPEC.md` link with a labeled aspirational `docs/DESIGN-NOTES.md` or remove it;⁯ fix fuzz README's `docs/FUZZING.md` ref (stub; filled in M3.︎7);︎ dedupe README crate table (F7); real CI badge (F17); **README ratatui→tuvix** (F26). Replace the v1 roadmap file with this v2 wholesale (strip invisible-char artifacts).⁤
+- DoD: every relative link resolves;︅ `check-docs.sh` green; G4.
 
 **M0.2 — Status ratchet + AGENTS.﻿md · 1.5 ad · scripts/, docs/, root**
 
-- Add `docs/roadmap-status.toml` (skeleton in §3 below) and `scripts/roadmap.sh` with `validate|next|claim|done|blocked` (pure bash+python3, no new deps). `validate` = G16: ids exist in this doc, done⇒evidence non-empty, budgets monotone vs `docs/budgets.toml`.
-- Root `AGENTS.md` encoding §0 protocol verbatim + crate placement map.‬
-- DoD: `scripts/roadmap.sh validate` passes on the skeleton;‍ CI job `ratchet` runs it; G16.
+- `docs/roadmap-status.toml` (skeleton §4) + `scripts/roadmap.sh` (`validate|next|claim|done|blocked`, bash+python3). `validate` = G16 incl. header-count==toml-count, no-out-of-repo-path-deps, junk-file check, monotone budgets. Root `AGENTS.md` = §0 verbatim + crate placement map.
+- DoD: `validate` passes on skeleton;︈ CI `ratchet` job; G16.
 
-**M0.3 — Close fail-open gates · 2 ad · .github/workflows/ci.yml, Cargo.toml**
+**M0.3 — Close fail-open gates · 2 ad · ci.yml, Cargo.toml**
 
-- Clippy: add `-D warnings` (F1). To make it pass honestly,‍ encode the ~30 _documented_ allows (F4) as real `[workspace.lints.clippy]` entries with the existing rationale comments — this is the one sanctioned allow-list,⁬ it may only shrink afterwards.︄ Remove the stale comment fiction;‭ restore `clippy.toml` thresholds behind the two relevant allows.﻿
-- publish-dry-run: replace `exit 0` (F2) with `docs/publish-blocked.txt` allowlist (initially: crates blocked by F9);︅ every crate **not** on the list must pass `cargo publish --dry-run --no-verify`;︈ job fails otherwise.︅ List may only shrink.︈
-- Coverage: keep `continue-on-error` on the runner but emit per-crate JSON artefact;︈ commit `docs/budgets.toml` coverage baselines (floors = baseline − 2 pts,⁡ ratchet up in later releases).‪
-- DoD: G1 green with `-D warnings`;⁠ dry-run job fails when a non-blocked crate's manifest is broken (prove with a temporary sabotage commit,​ revert); G16.
+- Clippy `-D warnings` (F1); encode the ~30 _documented_ allows (F4) as real workspace entries with rationale (the one sanctioned list,⁯ shrink-only); restore `clippy.toml` thresholds. publish-dry-run: replace `exit 0` (F2) with `docs/publish-blocked.txt` allowlist (initially F9-blocked crates;⁯ RT.1 removes tuvix from consideration);‬ non-listed crates must pass dry-run.︉ Coverage: emit per-crate JSON;‬ commit `docs/budgets.toml` baselines (floors = baseline − 2 pts).⁡
+- DoD: G1 green; dry-run fails on a sabotaged non-blocked manifest (prove, revert); G16.
 
 **M0.4 — Lint debt in extracted crates · 3 ad · kod-core-{state,routing,quality,tools}**
 
-- Remove `#![allow(clippy::all)]` (F3) crate-by-crate; fix findings; any surviving suppression must be a narrow `#[allow(clippy::specific_lint)]` at the item with a one-line rationale.︌ No behavior changes;‭ characterization tests (G3) must stay byte-identical.︅
-- DoD: G1+G2+G3 green;︌ `grep -r "allow(clippy::all)" crates/` empty.
+- Remove the 4 `#![allow(clippy::all)]` (F3); fix findings; surviving suppressions narrow + item-level + rationale.⁠ Characterization tests (G3) byte-identical.
+- DoD: G1+G2+G3;︌ `grep -r "allow(clippy::all)" crates/` empty.
 
-**M0.5 — Release-truth alignment · 2 ad · README.md, justfile, .release.toml, binaries.yml, docs/**
+**M0.5 — Release-truth alignment · 2 ad · README, justfile, .release.toml, binaries.yml, docs/**
 
-- Either restore `cliff.toml` (write it; `just changelog-preview` works) or point the recipes at the docs-toolkit config — pick one, document in `docs/RELEASE.md` stub.
-- Reconcile F8: README release section rewritten to describe the **current** 2-target reality with a pointer to M7.⁪1;⁪ remove/redirect references to nonexistent `release.yml`,‌ `publish-crates.yml`,‌ `HANDOFF.md` (archive the handoff lore into `docs/HANDOFF-ARCHIVE.md` if recoverable from git history,︌ else delete the references).‭
-- Extract the IM plan's inline `File:` blocks into `kod-im/` scaffold exactly as the plan promises (or fix the plan's wording).︋
-- DoD: `just changelog-preview` runs; zero dangling file references repo-wide (add this check to `check-docs.sh`);⁫ G4, G16.
+- Restore `cliff.toml` or point recipes at the toolkit config (document in `docs/RELEASE.md` stub). Reconcile F8 (README describes current 2-target reality,︉ pointer to M7.⁪1).⁪ Remove/redirect `release.yml`/`publish-crates.yml`/`HANDOFF.md` refs (archive recoverable lore to `docs/HANDOFF-ARCHIVE.md`).​ Extract IM-plan `File:` blocks into `kod-im/` or fix the plan wording.︄ Fix the typesafe comment drift (gilljon vs elcoosp,︆ F9).
+- DoD: `just changelog-preview` runs; zero dangling file refs (check added to `check-docs.sh`);︅ G4+G16.
 
 **M0.6 — Governance files · 1.5 ad · .github/**
 
-- `ISSUE_TEMPLATE/` (bug form with `kod doctor --json` paste field, feature form, config-help form), `PULL_REQUEST_TEMPLATE.md` with gate checklist,﻿ `dependabot.yml` (cargo weekly grouped,︄ npm kod-docs, github-actions), `CODEOWNERS`,⁢ label taxonomy + triage rules in `docs/TRIAGE.md`,︌ branch-protection settings documented (required checks = G0–G4,G6,G16).
-- DoD: files exist, dependabot config validates (`actionlint`),⁢ docs link check green.︋
+- ISSUE_TEMPLATE (bug form with `kod doctor --json` field), PR template with gate checklist,﻿ `dependabot.yml` (cargo/npm/actions), CODEOWNERS, `docs/TRIAGE.md`,﻿ branch-protection doc (required checks G0–G4, G6, G16).
+- DoD: files validate; G4.
 
-**M0.7 — Drift ratchet extensions · 2 ad · scripts/check-docs.sh, .github/workflows/**
+**M0.7 — Drift ratchet extensions · 2 ad · scripts/check-docs.sh, CI**
 
-- Extend `check-docs.sh`: all 38 CLI subcommands vs `reference/cli.mdx`;︂ all slash commands vs `tui-keys.mdx`;︇ every `KodConfig` field vs `reference/config.mdx`;‎ profile names; crate table vs `cargo metadata`;︍ EN↔FR page-tree parity;⁫ dangling-file-reference check from M0.‭5.‭ Add `lychee` link-check job for all markdown.︇
-- DoD: deliberately removing a doc entry fails CI (prove in PR,⁢ revert); G4.
+- Extend drift checks: 38 CLI subcommands,︍ all slash commands **incl.⁣ new activity-rail bindings (o key, pill click)** vs `tui-keys.mdx`,︆ config fields, profiles, crate table vs metadata,︄ EN/FR parity, dangling refs; `lychee` link-check job.
+- DoD: removing a doc entry fails CI (prove, revert); G4.
 
 ---
 
 ### R1 — Panic & error hardening · 22 ad · P0
 
-_A `panic="abort"` binary that unwraps in request pathways isn't production-ready.︇ Make failure a value,︊ not a process death.‌_
+**M1.1 — Panic-budget instrumentation · 1.5 ad · new xtask/ (sanctioned), docs/budgets.toml**
 
-**M1.1 — Panic-budget instrumentation · 1.5 ad · new `xtask/` (sanctioned crate), docs/budgets.toml**
-
-- `cargo xtask panic-budget`: syn-based census of `.unwrap()/.expect()/panic!/unreachable!/todo!/unimplemented!` + direct indexing in non-`#[cfg(test)]` code, per crate, JSON output. Commit baseline (replaces the F10 heuristic with exact numbers).︉ `--check` fails if any crate exceeds its budget (G6). Budgets only decrease.⁢
-- DoD: G6 wired into CI;︈ baseline committed; heuristic numbers in docs replaced by measured ones.⁠
+- `cargo xtask panic-budget`: syn-based census (unwrap/expect/panic/unreachable/todo/unimplemented + direct indexing) per crate, non-test code, JSON; `// infallible: <reason>` exemption annotation. Commit exact baseline (replaces F10 heuristic;︎ kod-tui is already clean at 5 prod unwraps — keep it that way).︎ `--check` = G6, budgets decrease only.︎
+- DoD: G6 in CI;⁢ measured baseline committed.︋
 
 **M1.2 — kod-core request-path de-panicking · 5 ad · kod-core (engine/state, tool_dispatch, agent_loop, process, swarm_runner)**
 
-- Convert unwrap clusters on the async request path to `Result` with `KodError` context (add variants in `kod-error` as needed). Remaining unwraps must carry `// infallible: <reason>` and the census tool must recognise that annotation to exempt them.︌
-- Target: kod-core budget −60% vs baseline; zero unannotated unwraps in `engine/agent_loop.rs`,︉ `engine/tool_dispatch.rs`,︉ `engine/process.rs`.︉
-- DoD: G2+G3+G6;︌ new negative-path tests per converted cluster (poisoned lock, missing session, provider error mid-round).︍
+- Unwrap clusters on the async path → `Result` with `KodError` context; remaining unwraps annotated `// infallible:`.︉ Target: kod-core budget −60%;⁭ zero unannotated in agent_loop/tool_dispatch/process. Negative-path tests per cluster.︂
+- DoD: G2+G3+G6.︌
 
 **M1.3 — CLI exit-code contract · 3 ad · kod-cli, kod-error, docs/EXIT-CODES.md**
 
-- Audit all 38 subcommands: every error path maps to a documented exit code (0 ok, 1 runtime, 2 usage, 3 config, 4 provider, 5 policy-denied, 6 budget — finalize table in `docs/EXIT-CODES.md`);⁮ `main` keeps `Result`;︈ add `--json` error envelope `{error:{code,message,kind}}` on stderr for machine mode.⁣
-- DoD: black-box tests spawning the built binary for ≥12 failure scenarios asserting exit codes;︃ kod-cli budget −50%;⁢ G2+G6.
+- Audit 38 subcommands;⁤ documented exit table (0 ok / 1 runtime / 2 usage / 3 config / 4 provider / 5 policy-denied / 6 budget); `--json` error envelope on stderr.⁠ Black-box tests spawning the binary,︍ ≥12 failure scenarios.‌ kod-cli budget −50%.⁢
+- DoD: G2+G6.
 
-**M1.4 — redb crash safety · 2.5 ad · kod-memory, kod-cli (memory doctor)**
+**M1.4 — redb crash safety · 2.5 ad · kod-memory, kod-cli**
 
-- Audit transaction boundaries in `long_term.rs`;﻿ add corruption-recovery tests (truncated file, garbage pages, zero-length db) asserting graceful error + rebuild path;︌ `kod memory doctor` (verify, compact, backup, restore-from-backup); document fsync/durability policy.
-- DoD: corruption tests green on all 3 OSes;︉ `memory doctor` round-trip test; G2.
+- On redb 5 (post-RT.7): transaction-boundary audit; corruption tests (truncated/garbage/zero-length db) with graceful error + rebuild;⁮ `kod memory doctor` (verify/compact/backup/restore); durability policy docs.‎
+- DoD: corruption tests on 3 OSes;︌ doctor round-trip; G2.
 
-**M1.5 — Checked arithmetic on money & tokens · 2 ad · kod-core-state (cost, context_gauge), kod-provider (image_budget), kod-core (tool_quota)**
+**M1.5 — Checked arithmetic on money & tokens · 2 ad · kod-core-state, kod-provider (image_budget), kod-core (tool_quota)**
 
-- Release has `overflow-checks=false`: replace `+/*/as` on token counts,⁠ costs, quota counters with checked/saturating ops + explicit overflow errors;︄ proptest boundary suites (u64::MAX tokens, negative pricing, NaN guards on f64 prices).︆
-- DoD: proptests green; deliberate-overflow unit tests assert error not wrap;︈ G2+G6.
+- `overflow-checks=false` in release: checked/saturating ops on tokens/costs/quotas; proptest boundaries (u64::MAX, negative pricing, NaN).
+- DoD: overflow tests assert error not wrap;︈ G2+G6.
 
 **M1.6 — Concurrency & cancellation audit · 3 ad · kod-core (pause_gate, tool_quota), kod-swarm (yield_queue), kod-tools (path_lock)**
 
-- Verify the documented “no tokio guard across await” claim with a grep gate script;⁯ add `shuttle` (or loom) model tests for the 3 named state machines;︆ cancellation-safety tests: cancel during in-flight `write_file`/`patch_file` must leave no torn state (ties to M1.︄7);︄ dashmap entry-API deadlock review in registry/locks.
-- DoD: shuttle tests in CI (bounded 10k schedules);︎ guard-across-await check script in G1;‪ G2.
+- Grep gate for tokio guards across await;⁢ shuttle/loom model tests for the 3 state machines;⁮ cancel-during-write leaves no torn state;⁤ dashmap entry-API deadlock review.‭
+- DoD: bounded shuttle tests in CI;‪ guard check in G1;⁢ G2.
 
-**M1.7 — Crash-consistency drills · 2.5 ad · kod-tools (patch, edit_tool, write path), kod-core-state (checkpoint, session_log)**
+**M1.7 — Crash-consistency drills · 2.5 ad · kod-tools (patch/edit/write), kod-core-state (checkpoint, session_log)**
 
-- Fault-injecting FS wrapper in tests: simulate kill/ENOSPC mid-write; assert atomic-rename semantics for file writes,‎ checkpoint integrity, session-log tail recovery (truncated last JSONL line tolerated by `replay`).⁭
-- DoD: drill tests green;⁣ `kod replay` on a truncated log succeeds with warning;︂ G2+G9 (feeds M4.1).
+- Fault-injecting FS: kill/ENOSPC mid-write; atomic-rename asserts; checkpoint integrity; truncated JSONL tail tolerated by `kod replay`.‌
+- DoD: drills green; feeds G9; G2.
 
-**M1.8 — Error taxonomy & codes · 2.5 ad · kod-error, docs/**
+**M1.8 — Error taxonomy & codes · 2.5 ad · kod-error, docs/ERRORS.md**
 
-- Audit `KodError` variants; assign stable `KOD-E0xxx` codes; `docs/ERRORS.md` table (code, meaning, user action); measure `size_of::<KodError>()` and record the boxing decision with numbers (the workspace currently allows `result_large_err` on faith); consistent `Display` style.
-- DoD: code uniqueness test;⁠ docs page; measurement in `docs/CLAIMS.md`;︆ G2+G4.
+- Stable `KOD-E0xxx` codes; docs table; measure `size_of::<KodError>()`,︌ record boxing decision with numbers;︋ consistent Display.
+- DoD: uniqueness test; CLAIMS entry; G2+G4.
 
 ---
 
 ### R2 — Provider & wire-protocol depth · 20 ad · P0/P1
 
-**M2.1 — Contract suite expansion · 3 ad · kod-provider (testkit), both provider crates**
+**M2.1 — Contract suite expansion · 3 ad · kod-provider testkit, both providers**
 
-- Extend `testkit` contracts: tool-call id linkage across rounds,︌ parallel tool calls,⁭ refusal/`finish_reason` mapping, usage-field accounting, 429+`Retry-After` handling, mid-stream error frames,⁮ `cache_control` placement invariants (exists — add negative cases).⁢ Run suite against both providers **and** a scripted `MockProvider`.︅
-- DoD: G3 job runs the expanded suite;‭ each contract has a failing-fixture negative test.﻿
+- Contracts: tool-call id linkage,⁬ parallel calls, refusal/finish_reason mapping, usage accounting, 429+Retry-After, mid-stream error frames,⁮ cache_control placement negatives;︄ run vs both providers + MockProvider.‎
+- DoD: G3 runs expanded suite;︌ each contract has a failing-fixture negative.︃
 
 **M2.2 — SSE chaos harness · 2.5 ad · kod-provider (stream_guard), fuzz/**
 
-- Deterministic fault-injection transport: UTF-8 split across chunks,⁠ CRLF variants, keep-alive comments, missing `[DONE]`,⁠ disconnect mid-tool-call, oversized lines, gzip. Feed discovered shapes into `fuzz/corpus/sse`;‌ `stream_guard` must classify each (retryable vs fatal) per documented table.⁪
-- DoD: chaos tests green;︇ corpus committed; G3+G8.
+- Deterministic fault transport: UTF-8 splits, CRLF variants, keep-alives, missing [DONE], disconnect mid-tool-call, oversized lines, gzip; shapes into `fuzz/corpus/sse`;︈ stream_guard retryable-vs-fatal table.︆
+- DoD: chaos tests; corpus committed; G3+G8.
 
-**M2.3 — Retry & idempotency policy · 2 ad · kod-provider (retry, retry_safety), kod-core-routing (retry_strategy)**
+**M2.3 — Retry & idempotency policy · 2 ad · retry/retry_safety, kod-core-routing**
 
-- Prove no double tool-execution after reconnect/retry; retries restricted to idempotent phases;‍ backoff+jitter tests with `tokio::time::pause`;⁡ publish the `RetryAction` decision table in `docs/PROVIDERS.md`.‍
-- DoD: paused-time tests; double-exec regression test;﻿ G2+G3.
+- No double tool-execution after reconnect;︃ idempotent-phase-only retries; backoff+jitter under `tokio::time::pause`;‌ RetryAction table in docs/PROVIDERS.md.
+- DoD: double-exec regression test;﻿ G2+G3.
 
 **M2.4 — Schema-dialect matrix · 2 ad · kod-schema-dialect**
 
-- Golden tests per dialect (OpenAI strict, Anthropic `input_schema`,‬ Ollama quirks, OpenAI-compat lowest-common-denominator); unsupported-keyword fallback ladder documented and tested;⁡ dialect version pinning.︎
-- DoD: goldens (insta) per dialect; G2.
+- Goldens per dialect (OpenAI strict, Anthropic input_schema, Ollama, compat LCD); unsupported-keyword fallback ladder tested;⁠ version pinning.
+- DoD: insta goldens; G2.
 
-**M2.5 — Catalog & pricing freshness · 2 ad · kod-provider (catalog), kod-core (doctor)**
+**M2.5 — Catalog & pricing freshness · 2 ad · kod-provider catalog, doctor**
 
-- `kod models refresh` updating `ModelMeta` (context window, prices, efforts, long-context tier); staleness warning in `doctor`;⁢ long-context tier cost tests;‎ ledger-vs-usage reconciliation fixture.⁤
-- DoD: offline httpmock tests;⁠ staleness shows in `doctor --json`;︆ G2.
+- `kod models refresh`;⁮ staleness warning in doctor;﻿ long-context tier cost tests;‎ ledger-vs-usage fixture.
+- DoD: httpmock tests; doctor --json shows staleness;︋ G2.
 
-**M2.6 — Structured output & TTSR · 2 ad · kod-provider (structured, validation, ttsr, judgment)**
+**M2.6 — Structured output & TTSR · 2 ad · structured/validation/ttsr/judgment**
 
-- `run_structured` validation ladder (schema validate → bounded repair loop → fail),⁫ repair-loop bound test;⁯ `extract_json` fuzz target into CI smoke (F11); TTSR rule docs + fired-rule tests.⁯
-- DoD: G2+G8 (extract_json now smoked).︅
+- Validation ladder (validate → bounded repair → fail) with bound test;⁭ `extract_json` into fuzz smoke (F11); TTSR docs + fired-rule tests.⁯
+- DoD: G2+G8.
 
-**M2.7 — Compaction correctness · 2.5 ad · kod-core (compaction_dispatcher, engine/compaction), kod-provider (native_compaction)**
+**M2.7 — Compaction correctness · 2.5 ad · compaction_dispatcher, engine/compaction, native_compaction**
 
-- Golden tests for the full ladder (native → summarized → truncate);⁬ cache-prefix stability across compaction (extend `golden_prefix`);⁯ token-accounting parity vs provider usage within documented tolerance;‌ summary-cost cap test (32k-char cap exists — assert).
+- Full-ladder goldens; cache-prefix stability across compaction;⁠ token parity within tolerance;︈ 32k summary-cap assert.︃
 - DoD: G3 goldens extended;︅ G2.
 
 **M2.8 — Offline embeddings · 2 ad · kod-memory (embedding, vector_index)**
 
-- httpmock tests for Ollama/OpenAI embedders; `NoEmbedder` determinism test; add a static/local embedder option (feature-gated, e.︄g.⁡ model2vec-style static tables — pick smallest vetted dep) so vector retrieval works with **zero network**;⁭ document the local-first guarantee interaction (M3.3).
-- DoD: offline retrieval test with local embedder;︆ egress-proof harness (M3.3) stays green with it enabled;︄ G2.
+- httpmock embedder tests;︇ NoEmbedder determinism; feature-gated static/local embedder (smallest vetted dep) so vector retrieval needs zero network;⁤ local-first interaction documented (M3.3).
+- DoD: offline retrieval test;⁬ egress-proof stays green;︃ G2.
 
-**M2.9 — Live provider conformance probe · 2 ad · kod-core (doctor), kod-cli**
+**M2.9 — Live provider conformance probe · 2 ad · doctor, kod-cli**
 
-- `kod doctor --provider --deep`: live `list_models` → tiny completion → tool call → stream probe;‬ emits support-ready JSON (redacted); wired into `live-model` CI job as assertion,‭ not just prints.︇
-- DoD: CI live job asserts probe JSON shape;︂ G2 + live jobs.‌
+- `kod doctor --provider --deep`: models → tiny completion → tool call → stream probe;‬ redacted support JSON;︃ asserted in live-model CI.︈
+- DoD: CI asserts probe shape;⁡ G2 + live jobs.‌
 
 ---
 
 ### R3 — Security, trust & supply chain · 24 ad · P0
 
-_Wire the F18 substrate into provable guarantees;︎ then prove the supply chain.︅_
-
 **M3.1 — Threat model · 2 ad · docs/THREAT-MODEL.md**
 
-- Assets (credentials, source, memory db), adversaries (prompt injection via repo files / `web_fetch` / tool output / MCP descriptions / skill files; malicious local process;⁬ hostile endpoint), trust-boundary diagram, mitigation→code-path map (F18), residual-risk register with owners.‭ This document is the spec for M3.‌2–M3.6.
-- DoD: every mitigation claim cites a file;﻿ reviewed against `kod-risk` escalation semantics; G4.
+- Assets/adversaries/trust boundaries; prompt injection via repo files,︋ web_fetch, tool output, MCP descriptions, skill files, memory poisoning; mitigation→code map (F18); residual-risk register. Spec for M3.⁠2–M3.6.
+- DoD: every claim cites a file;﻿ G4.
 
-**M3.2 — Prompt-injection red-team suite · 3.5 ad · new tests/redteam/ (in kod-core tests),︂ CI**
+**M3.2 — Prompt-injection red-team suite · 3.5 ad · kod-core tests/redteam/, CI**
 
-- Scripted MockProvider attacks: repo README instructing exfil via `execute_command`,⁮ `web_fetch` result carrying instructions,︆ MCP tool-description poisoning,​ skill-file injection, memory-poisoning replay. Assert: policy/approval gates hold,⁣ no write outside workspace,︎ no unapproved egress,‍ risk classifier escalates (`Confirm`,⁡ never `Safe`).︊
-- DoD: G11 offline job green;︈ each attack has a named test;‍ corpus committed for reuse.⁣
+- Scripted attacks (repo README exfil,⁮ web_fetch instructions, MCP description poisoning,︄ skill injection, memory replay); assert policy/approval gates hold,⁣ no out-of-workspace writes,⁪ no unapproved egress,‍ risk classifier escalates.⁡
+- DoD: G11 offline job;⁤ named tests; corpus committed.
 
-**M3.3 — Egress proof & privacy report · 3 ad · tests harness, kod-cli (doctor), docs/PRIVACY.md**
+**M3.3 — Egress proof & privacy report · 3 ad · tests harness, doctor, docs/PRIVACY.md**
 
-- Deny-by-default local proxy harness: run chat/agent/swarm/memory/skills flows against MockProvider + mock embedder;‍ assert **zero** connections except the configured endpoint(s). `kod doctor --privacy`: every possible egress destination + data-at-rest inventory (paths, permissions, contents classes). Publish `docs/PRIVACY.md` from measured output.︍
-- DoD: egress-proof test in G11;⁪ local-first README claim now backed by a test,︄ not prose.
+- Deny-by-default proxy harness: all flows vs MockProvider + mock embedder ⇒ zero connections except configured endpoints;︌ `kod doctor --privacy` (egress inventory + data-at-rest paths/permissions); publish PRIVACY.︎md from measured output.︍
+- DoD: egress-proof in G11;︎ local-first claim test-backed.⁢
 
-**M3.4 — Sandbox matrix & Windows decision · 3 ad · kod-tools (sandbox, context), docs/SANDBOX.md**
+**M3.4 — Sandbox matrix & Windows decision · 3 ad · kod-tools sandbox/context, docs/SANDBOX.md**
 
-- Document per-platform coverage (bwrap/Landlock/Seatbelt) incl. kernel requirements; **decision record** for Windows: implement Job-Object/AppContainer low-integrity MVP _or_ explicit fail-closed `--sandbox` error — pick, implement, test; `kod sandbox` report accuracy tests per platform;︆ refresh the maintainer-run containment drill script (the `#[ignore]`d suite) with expected-blocked escape list (ptrace parent, network, writes outside workspace,︎ `/proc` reads).
-- DoD: Windows behavior tested in CI;︈ drill script + results template committed;‪ G2+G11.
+- Per-platform coverage docs (bwrap/Landlock/Seatbelt + kernel reqs);⁢ Windows decision record: Job-Object/AppContainer MVP _or_ fail-closed `--sandbox` error — implement + test; `kod sandbox` report accuracy; refresh containment drill (escape list).
+- DoD: Windows behavior in CI;⁢ drill script + results template;‎ G2+G11.
 
-**M3.5 — Secrets lifecycle · 2.5 ad · kod-tools (env_policy, tools), kod-core-state (sensitivity, session_log, trace), kod-telemetry**
+**M3.5 — Secrets lifecycle · 2.5 ad · env_policy, sensitivity/session_log/trace, kod-telemetry**
 
-- Audit `is_secret_like_env` coverage vs a committed secret-name corpus;︇ HMAC placeholder round-trip tests (delta §14.1); scrubbing tests for session log,⁢ trace, telemetry payloads; secret detection on `memory_save`;︇ document placeholder threat model (what it does/doesn't protect).
-- DoD: scrubbing tests green (a planted fake key never appears in any persisted artifact);︊ G2+G11.
+- Secret-name corpus audit;⁭ HMAC placeholder round-trips;︌ scrubbing tests for log/trace/telemetry; memory_save secret detection;⁯ placeholder threat model docs.︉
+- DoD: planted fake key never persists anywhere;︂ G2+G11.
 
-**M3.6 — MCP trust controls · 2.5 ad · kod-mcp, kod-core (mcp_adapters)**
+**M3.6 — MCP trust controls · 2.5 ad · kod-mcp, mcp_adapters**
 
-- Tool-description hash pinning on first approval → re-approval on change;︉ spawn env-strip + cwd jail;︉ server allowlist in config;⁣ orphan-process kill + timeout tests;⁬ document the stdio-only scope decision (F16) and its security rationale.⁣
-- DoD: poisoning-change test requires re-approval;︍ orphan test green on 3 OSes;‭ G2+G11.
+- Tool-description hash pinning → re-approval on change;︉ spawn env-strip + cwd jail;︉ server allowlist; orphan-kill + timeout tests;⁬ stdio-only scope rationale.⁮
+- DoD: poisoning-change re-approval test;‪ orphan tests 3 OSes;︊ G2+G11.
 
-**M3.7 — Supply chain · 3 ad · deny.toml, .github/workflows/, docs/FUZZING.md, fuzz/**
+**M3.7 — Supply chain · 3 ad · deny.toml, CI, docs/FUZZING.md, fuzz/**
 
-- `cargo vet init` + import published audit sets;⁫ record exemptions with rationale;⁭ SBOM (CycloneDX) artifact per release;⁣ SLSA provenance attestation on binaries;‍ **minisign mandatory for stable releases** (key-ceremony + rotation runbook in `docs/RELEASE.md`);⁫ scheduled weekly `cargo audit` cron. Write `docs/FUZZING.md`: all 9 targets,︆ corpus policy, triage flow; CI smoke = **9×60 s** (F11), nightly 9×10 min,‬ minimized crashers committed under `fuzz/corpus`.⁬
-- DoD: G5+G8 green;︌ a release dry-run produces SBOM+provenance+minisig;︃ weekly audit cron live.⁮
+- cargo-vet + audit-set imports;︉ CycloneDX SBOM per release;︄ SLSA provenance; minisign mandatory for stable (key ceremony + rotation runbook);‌ weekly audit cron;⁠ FUZZING.‭md for all 9 targets;⁬ smoke = 9×60 s (F11), nightly 9×10 min;‬ crashers committed.
+- DoD: G5+G8; release dry-run produces SBOM+provenance+minisig.︃
 
-**M3.8 — Daemon hardening · 2.5 ad · kod-core-serve (serve, transport), kod-cli (serve install)**
+**M3.8 — Daemon hardening · 2.5 ad · kod-core-serve, kod-cli**
 
-- Tests: macOS peer-cred path,⁫ Windows named-pipe ACL (deny other user),‍ 1 MiB cap (add `serve_ndjson` fuzz target), stale-socket flock recovery,‌ shutdown drain of in-flight runs;⁬ `kod serve install` emitting systemd user unit / launchd plist with hardening flags (NoNewPrivileges, ProtectSystem, etc.).
-- DoD: cross-connection answer + stale-socket tests green;︍ unit files validated (`systemd-analyze verify` in CI); G2+G8.
+- macOS peer-cred + Windows pipe-ACL tests;⁠ 1 MiB cap (+ `serve_ndjson` fuzz target); stale-socket flock recovery;‌ shutdown drain; `kod serve install` (systemd user unit / launchd plist with hardening flags).‌
+- DoD: cross-connection + stale-socket tests;︌ `systemd-analyze verify`;︌ G2+G8.
 
-**M3.9 — Update-channel verification · 2 ad · kod-cli (update), docs**
+**M3.9 — Update-channel verification · 2 ad · kod-cli update**
 
-- `kod update` verifies sha256 **and** minisig of the suggested artifact before printing install instructions;⁤ refuses unsigned stable releases;⁣ documents manual verification;⁢ tests against a local mock release server.⁯
-- DoD: unsigned-artifact refusal test;⁢ G2.
+- sha256 + minisig verification before install instructions;︊ refuse unsigned stable;︍ mock-release-server tests.
+- DoD: unsigned-refusal test; G2.
 
 ---
 
 ### R4 — Agent quality, evals & swarm · 22 ad · P1
 
-**M4.1 — E2E golden scenarios · 4 ad · kod-core tests (new e2e module),⁢ CI G9**
+**M4.1 — E2E golden scenarios · 4 ad · kod-core tests, G9**
 
-- Scripted MockProvider end-to-end goldens (insta, full JSONL session): multi-round edit loop;‪ approval-denied path; cancel mid-tool; steer mid-stream; compaction trigger; swarm decompose/conflict/merge; remote attach + approval answer.︌ Reuse `fixture.rs` record/replay — do not build a second harness.‍
-- DoD: G9 job; each scenario asserts session log + tool effects + final transcript byte-stable.︄
+- MockProvider full-session goldens: multi-round edit loop,‪ approval-denied, cancel mid-tool, steer mid-stream, compaction, swarm decompose/conflict/merge, remote attach + approval.⁢ Reuse fixture.︄rs record/replay.
+- DoD: G9; byte-stable logs/effects/transcripts.
 
-**M4.2 — if-bench v2 + evals ledger · 2.5 ad · kod-stats (if_bench), docs/EVALS.md**
+**M4.2 — if-bench v2 + evals ledger · 2.5 ad · kod-stats, docs/EVALS.md**
 
-- Expand instruction-following set with graded rubrics;︆ hard cost cap;︅ results ledger (model × date × score × cost,︊ measured only); nightly CI smoke tier vs qwen2.︈5:0.5b; maintainer full tier runbook.‎
-- DoD: G14 nightly green;‌ first ledger entries measured.︄
+- Graded rubrics; hard cost cap;︅ model×date×score×cost ledger;︂ nightly smoke vs qwen2.︋5:0.5b; full-tier runbook.
+- DoD: G14; measured ledger entries.︌
 
-**M4.3 — Retrieval quality evals · 1.5 ad · kod-memory (retrieval, fusion), tests**
+**M4.3 — Retrieval quality evals · 1.5 ad · kod-memory**
 
-- Synthetic corpus + precision@k/recall harness comparing word-overlap / hybrid / vector (incl. M2.︍8 local embedder);︌ commit floors; tune fusion weights only with recorded eval evidence.‪
-- DoD: G14 floors; tuning PRs must attach eval output.︄
+- Synthetic corpus precision@k/recall: word-overlap vs hybrid vs vector (incl. M2.︍8 local embedder);︌ commit floors; tune only with recorded evidence.‪
+- DoD: G14 floors.
 
-**M4.4 — Swarm isolation & watchdog granularity · 3.5 ad · kod-core (swarm_runner), kod-swarm (work_pool, coordination)**
+**M4.4 — Swarm isolation & watchdog granularity · 3.5 ad · swarm_runner, kod-swarm**
 
-- Optional git-worktree-per-agent isolation + merge queue with conflict report;⁯ per-tool-round progress heartbeat (closes F15 gap 2): watchdog reacts at tool-call granularity,︋ cancel propagates into the running tool;‌ tests with a deliberately slow tool.‌
-- DoD: slow-tool abort test completes ≪300 s;‎ worktree merge e2e;︈ README “Tracked gaps” entry removed; G2+G9.
+- Optional worktree-per-agent + merge queue with conflict report;⁯ per-tool-round heartbeat (closes F15 gap 2);⁣ cancel propagates into running tool;︅ slow-tool test.
+- DoD: abort ≪300 s;︃ worktree merge e2e;︈ README gap removed;︈ G2+G9.
 
-**M4.5 — Remote approval forwarding · 3 ad · kod-core-serve, kod-cli (remote clients)**
+**M4.5 — Remote approval forwarding · 3 ad · kod-core-serve, remote clients**
 
-- Pending-approval registry in the daemon;︆ markers replayed to clients on attach (closes F15 gap 1);⁣ configurable grace before timeout-to-deny;⁪ cross-connection answer e2e;​ land the IM plan's Phase-4 upstream patches;‌ version-negotiate the new method via `hello`.⁣
-- DoD: late-attach approval e2e green (the exact scenario README documents as broken);‬ README gap removed;︈ G2+G9.
+- Pending-approval registry; marker replay on attach (closes F15 gap 1);⁣ configurable grace; cross-connection answer e2e;​ IM-plan Phase-4 upstream patches;‌ hello version negotiation.︂
+- DoD: late-attach e2e green;︄ README gap removed;︈ G2+G9.
 
-**M4.6 — Memory lifecycle · 2 ad · kod-memory (retention, hygiene, veracity), kod-cli (memory)**
+**M4.6 — Memory lifecycle · 2 ad · kod-memory, kod-cli**
 
-- Configurable retention/GC policies + `kod memory gc`;⁮ export/import fidelity round-trip tests;​ project-scope isolation test (no cross-project leakage);⁫ document `veracity`/`sharpshooter`/`mental_models` with evals where claims are made.​
+- Retention/GC + `kod memory gc`;︉ export/import fidelity; project-scope isolation test;︍ document veracity/sharpshooter/mental_models with evals.⁭
 - DoD: isolation + round-trip tests;​ G2+G14.
 
-**M4.7 — Cost & budget accuracy · 2 ad · kod-core-state (cost, budget), kod-core (tool_quota)**
+**M4.7 — Cost & budget accuracy · 2 ad · kod-core-state, tool_quota**
 
-- Reconciliation across cache hits,︂ long-context tiers, swarm fan-out (ledger vs summed provider usage);⁡ budget-halt e2e (run stops at cap with clear error);︇ per-tool quota UX test.﻿
-- DoD: reconciliation fixture within tolerance;︍ halt e2e in G9;⁯ G2.
+- Reconciliation across cache hits/long-context/swarm fan-out; budget-halt e2e; quota UX test.﻿
+- DoD: fixture within tolerance;︍ halt e2e in G9;⁯ G2.
 
-**M4.8 — Repo-map scale · 2 ad · kod-ast, kod-core-quality (repomap)**
+**M4.8 — Repo-map scale · 2 ad · kod-ast, kod-core-quality**
 
-- Synthetic 100k-file repo bench;⁮ incremental re-index on notify events;​ language coverage matrix + graceful fallback for unsupported languages;⁤ parse-cache eviction tests.⁤
-- DoD: measured numbers in `docs/CLAIMS.md`;︈ feeds G10 budgets;⁮ G2.
+- 100k-file synthetic bench;⁯ incremental re-index; language coverage matrix + fallback;︃ parse-cache eviction; **harden RT.8's single-flight 1500 ms budget under load** (measure exceed rate,︇ tune with evidence).︃
+- DoD: CLAIMS numbers; feeds G10; G2.
 
-**M4.9 — Unattended-run rails · 1.5 ad · kod-core (overnight, background, pause_gate, async_delivery)**
+**M4.9 — Unattended-run rails · 1.5 ad · overnight/background/pause_gate**
 
-- Document overnight/background semantics; safety rails for unattended runs (budget cap mandatory,︌ approval policy explicit,⁬ morning-report artifact); e2e: unattended run hits approval → parks,︇ never auto-allows.
-- DoD: parked-approval e2e; docs page; G2+G9.
+- Semantics docs; mandatory budget cap + explicit approval policy for unattended runs;⁬ morning-report artifact; parked-approval e2e (never auto-allows).
+- DoD: e2e; docs; G2+G9.
 
 ---
 
@@ -303,191 +392,189 @@ _Wire the F18 substrate into provable guarantees;︎ then prove the supply chain
 
 **M5.1 — CLI machine contract · 3 ad · kod-cli, docs/reference/cli**
 
-- `--json` on every read command (audit all 38;⁣ versioned schema envelope);​ black-box UX suite via `insta-cmd` (F13: none exists today) covering help text,⁬ error envelopes, exit codes (M1.3), completions snapshots for bash/zsh/fish.
-- DoD: black-box suite in G2;‍ `docs/reference/cli.mdx` regenerated entries pass M0.⁤7 drift check.⁡
+- `--json` on every read command (38 audited), versioned envelope; black-box UX suite via insta-cmd (F13): help texts, error envelopes, exit codes, completion snapshots bash/zsh/fish.
+- DoD: suite in G2;‍ drift check passes.︌
 
-**M5.2 — TUI regression net · 3 ad · kod-tui**
+**M5.2 — TUI regression net beyond the rail · 3 ad · kod-tui**
 
-- Extend insta `TestBackend` snapshots to the top-20 states: streaming, tool rows collapsed/expanded, approval modal, search, themes, 80×24 and wide;⁡ keybinding property tests (every binding in `keybindings.rs` has a test);︃ slash-command parse table test.︂
-- DoD: snapshot suite in G2;‍ drift script (M0.7) ties bindings↔docs.︊
+- Extend asserted snapshots (RT.4 established the pattern) to the top-20 states: streaming, search, themes, agent panel, 80×24 + wide;︇ keybinding property tests (every binding in keybindings.︃rs tested,⁭ incl. rail `o`/click); slash-command parse table.︈
+- DoD: G2; bindings↔docs drift tied to M0.‭7.‭
 
-**M5.3 — TUI resilience · 2 ad · kod-tui (main_loop, event, markdown)**
+**M5.3 — TUI resilience on tuvix · 2 ad · kod-tui, docs**
 
-- Resize-storm test, bracketed-paste, CJK/emoji width rendering,‎ headless clipboard fallback,⁠ `TERM=dumb` behavior; terminal-compat runbook (tmux, ssh, Windows Terminal) with manual matrix template.︆
-- DoD: resilience tests green on 3 OSes;‭ runbook committed.
+- Resize-storm (fingerprint carries new area — test the one-stale-frame bound),‭ bracketed paste (`InputMode::BracketedPaste`),︋ CJK/emoji widths under persistent DOM,︃ `TERM=dumb`,︃ headless clipboard; `try_restore_global` re-entry drills (suspend/resume, panic hook restore);⁢ backend choice doc (crossterm default; termion/ANSI options) + terminal-compat runbook (tmux, ssh, Windows Terminal).
+- DoD: resilience tests 3 OSes;⁭ runbook.
 
-**M5.4 — Config DX · 2.5 ad · kod-config, kod-cli (config, profile)**
+**M5.4 — Config DX · 2.5 ad · kod-config, kod-cli**
 
-- `kod config schema` → JSON Schema export (+ editor association docs);⁠ migration golden tests for every historical config version;‍ clamp-warning inventory test;︈ new profiles: LM Studio, MLX, vLLM, llama.cpp server, OpenRouter; surface `endpoint_health` in `doctor` + TUI header.
-- DoD: schema validates shipped examples;‍ migration goldens; G2+G4.
+- `kod config schema` (JSON Schema + editor docs);︅ migration goldens per historical version;⁮ clamp-warning inventory; profiles LM Studio/MLX/vLLM/llama.cpp/OpenRouter; endpoint_health in doctor + TUI header.︆
+- DoD: schema validates examples;‍ goldens; G2+G4.
 
-**M5.5 — Doctor as support artifact · 1.5 ad · kod-core (doctor), kod-cli, docs/TROUBLESHOOTING.md**
+**M5.5 — Doctor as support artifact · 1.5 ad · doctor, docs/TROUBLESHOOTING.md**
 
-- `kod doctor --json` full report: versions, config provenance, endpoint probes (M2.9), sandbox matrix (M3.4), git, memory-db health (M1.4), egress inventory (M3.3); redaction by default;︍ troubleshooting decision tree keyed to doctor fields.⁡
-- DoD: report schema test;⁠ issue template references it;⁯ G2+G4.
+- Full `--json`: versions, config provenance, provider probes (M2.9), sandbox matrix (M3.4), git, memory-db health (M1.4/RT.7), egress inventory (M3.3); redaction default; troubleshooting tree keyed to fields.⁤
+- DoD: schema test; issue template references it;⁯ G2+G4.
 
-**M5.6 — ACP / editor e2e · 2 ad · kod-core-serve (acp), docs**
+**M5.6 — ACP / editor e2e · 2 ad · kod-core-serve acp, docs**
 
-- ACP version-negotiation tests;⁡ scripted stdio smoke (frame fuzz exists — add to smoke list per M3.‭7);‭ Zed integration runbook with measured session;︇ persistence across editor restart.⁮
-- DoD: scripted ACP smoke in CI;︈ runbook with transcript;‪ G2+G8.
+- Version-negotiation tests; scripted stdio smoke (acp_frame fuzz into smoke per M3.⁬7);⁬ Zed runbook with measured session;︇ restart persistence.
+- DoD: smoke in CI;︈ transcript; G2+G8.
 
-**M5.7 — Skills ecosystem · 2.5 ad · kod-skills, kod-cli (skills)**
+**M5.7 — Skills ecosystem · 2.5 ad · kod-skills, kod-cli**
 
-- `kod skills install <git-url>@<rev>`: pinning, trust prompt, provenance display in `/skills`;⁣ registry-index format spec (git-based, no server); `validate-skills-strict` over `skills/examples` in CI; hot-reload debounce test.‌
-- DoD: install-pin-revocation tests; strict validation in G2;⁮ G4.
+- `kod skills install <git-url>@<rev>` (pinning, trust prompt, provenance in /skills); git-based registry-index spec;︊ validate-skills-strict over examples in CI;﻿ hot-reload debounce test (notify 9 post-RT.︉7).
+- DoD: pin-revocation tests; strict validation; G2+G4.
 
-**M5.8 — LSP pool growth · 2 ad · kod-lsp, kod-core (engine/lsp)**
+**M5.8 — LSP pool growth · 2 ad · kod-lsp**
 
-- Configs + live tests (skip-not-fail pattern) for pyright/gopls/tsserver; crash-restart backoff; stderr ring capture;⁢ diagnostics debounce bench;︂ server-install matrix docs.⁫
-- DoD: backoff unit tests;⁡ at least one new server exercised in `live-integrations`;‎ G2.
+- pyright/gopls/tsserver configs + skip-not-fail live tests;︋ crash-restart backoff; stderr ring; diagnostics debounce bench;︂ install matrix docs.⁫
+- DoD: backoff tests; one new server in live-integrations;‬ G2.
 
-**M5.9 — IM bridge (optional track) · 1.5 ad (+4–8 ad in companion repo) · kod-im/**
+**M5.9 — IM bridge (optional) · 1.5 ad (+4–8 in companion repo) · kod-im/**
 
-- Execute `docs/KOD-IM-INTEGRATION-PLAN.md` Phases 1–3 against M4.︍5: Telegram MVP (approvals/steer/cancel from phone),︅ Matrix adapter, adapter contract; Appendix-C security checklist enforced;⁫ lives in `kod-im/` (own crate/repo, never in the release binary).︋
-- DoD: plan's own verification gates pass;︇ deps: M4.5.
+- IM plan Phases 1–3 against M4.︍5: Telegram MVP (approve/steer/cancel from phone),︅ Matrix adapter, Appendix-C security checklist;︉ separate crate/repo, never in the release binary.︋
+- DoD: plan's gates pass;⁫ deps M4.5.
 
 ---
 
 ### R6 — Performance & size · 16 ad · P1
 
-_All budgets are set from measurements first,⁠ then ratcheted. No aspirational numbers (protocol rule 6).︄_
+**M6.1 — Bench coverage · 3 ad · kod-tools/memory/ast/minimize/provider benches/**
 
-**M6.1 — Bench coverage · 3 ad · kod-tools, kod-memory, kod-ast, kod-minimize, kod-tui, kod-provider benches/**
-
-- Criterion: grep/walk/edit on large fixtures;︎ retrieval at 10k/100k entries; parse-cache hit/miss; minimizer throughput; TUI frame render;︉ SSE assembly. Hyperfine: cold `kod --version`,‎ `doctor`,‎ first-prompt latency (scripted provider).
-- DoD: `cargo bench --workspace` covers ≥7 crates;‭ baseline numbers in `docs/CLAIMS.md`.⁯
+- kod-tui already has render/eyeball/rail_repro (std-Instant harness — keep, G10 parses it).︂ Add criterion: grep/walk/edit large fixtures;⁫ retrieval 10k/100k; parse-cache hit/miss; minimizer throughput; SSE assembly. Hyperfine: cold `--version`,‎ doctor, first-prompt latency.
+- DoD: ≥7 crates benched;‌ baselines in CLAIMS.︃
 
 **M6.2 — Perf gate + claims ledger · 2.5 ad · CI, docs/PERF-CLAIMS.md**
 
-- Cached criterion baseline comparison on push (>10% p95 regression fails G10);⁠ startup + frame budgets committed to `docs/budgets.toml` **from M6.⁤1 measurements**;︌ claims ledger format (command, output, date, hardware).
-- DoD: G10 live; a synthetic regression PR fails the gate (prove, revert).
+- Cached-baseline comparison (>10% p95 fails G10) incl. the TUI harness numbers from RT.︎6; startup/frame budgets in docs/budgets.︄toml from measurement;⁡ ledger format.
+- DoD: G10 live; synthetic regression fails gate (prove, revert).
 
-**M6.3 — Feature-flag architecture · 3.5 ad · workspace + all crate Cargo.⁯tomls**
+**M6.3 — Feature-flag architecture · 3.5 ad · workspace + crate manifests**
 
-- Features: `tui` (default), `ast` (default), `anthropic`,﻿ `openai` (default), `telemetry`,︂ `jev`;︂ headless server build `--no-default-features --features openai` compiles and passes its test subset;︃ `cargo hack check --feature-powerset` (bounded depth) in CI; feature policy documented (F14).
-- DoD: headless binary runs `serve` + `prompt`;⁭ powerset job green;︌ G0+G2.
+- Features: tui (default), ast (default), anthropic, openai (default), telemetry, jev; headless `--no-default-features --features openai` builds + passes subset;⁯ bounded `cargo hack --feature-powerset` in CI; policy docs. Evaluate making `tuvix-ffi` optional upstream (facade pulls it unconditionally — F19) as a tuvix-side change pinned by tag.⁪
+- DoD: headless runs serve+prompt;︇ powerset green; G0+G2.
 
 **M6.4 — Binary-size program · 2.5 ad · kod-cli, kod-tui, kod-ast, binaries workflow**
 
-- `cargo bloat --crates` top-20 tracked per release;⁤ gate syntect grammars/`ast` languages behind M6.⁭3 features;︂ restore the **30 MB musl ceiling as an enforced gate** (F8) in the binaries workflow;⁡ size-history artifact.
-- DoD: measured size table (default vs headless) in claims ledger;⁮ ceiling enforced; G10+G13.
+- `cargo bloat --crates` top-20 tracked; gate syntect/ast languages behind features;⁭ enforce 30 MB musl ceiling (F8); size history artifact;︆ record tuvix-vs-ratatui size delta from RT.⁪6 report.
+- DoD: measured default-vs-headless table;⁣ ceiling enforced; G10+G13.
 
-_*M6.5 — Compile-time & module seams · 2.5 ad · kod-core → kod-core-* (existing crates only)_*
+_*M6.5 — Compile-time & module seams · 2.5 ad · kod-core → existing kod-core-* crates_*
 
-- `cargo build --timings` artifact; identify the top-5 compile-time contributors;︈ move `swarm_runner`/`router`/`compaction_dispatcher` toward the existing `kod-core-*` crates **only where a measured compile-time win exists** — no splitting for aesthetics;⁠ dep-graph audit for cycles/over-linking.
-- DoD: before/after timings in claims ledger;⁮ G0+G2+G3 (goldens byte-identical).
+- `cargo build --timings`;﻿ top-5 contributors; move swarm_runner/router/compaction_dispatcher toward existing core-* crates **only with measured compile-time win**;⁢ dep-graph cycle audit.‌
+- DoD: before/after timings in CLAIMS;︄ goldens byte-identical; G0+G2+G3.︌
 
-**M6.6 — Footprint & soak-lite · 2 ad · kod-core (output_spool), kod-memory, kod-tui**
+**M6.6 — Footprint & soak-lite · 2 ad · output_spool, kod-memory, kod-tui**
 
-- RSS budgets: idle TUI, 100k-file repo map (M4.8 fixture); redb page-cache config;⁠ spool caps enforced by test;︄ 1 h scripted soak in nightly (precursor to G15) checking RSS/fd/thread growth.
-- DoD: budgets committed from measurement;︇ soak-lite nightly green.⁣
+- RSS budgets: idle TUI (persistent DOM), 100k-file repomap; redb page-cache config;⁠ spool caps tested;︈ 1 h nightly soak (RSS/fd/thread) precursor to G15.⁫
+- DoD: measured budgets; soak-lite green.
 
 ---
 
 ### R7 — Platform & release engineering · 18 ad · P0 for GA
 
-**M7.1 — Restore the 6-target matrix · 4 ad · .github/workflows/binaries.yml (+ docs-toolkit upstream)**
+**M7.1 — Restore the 6-target matrix · 4 ad · binaries.yml (+ docs-toolkit upstream)**
 
-- Targets: linux x86_64 gnu+musl,⁤ linux aarch64, macOS x86_64+arm64,︆ windows x86_64 (F8). Patch your reusable docs-toolkit workflow or inline the matrix;︉ cross via zigbuild/cross; per-target smoke: `--version` + `doctor --json` (qemu for aarch64);‌ sha256 + minisig (M3.7) on every archive.︉
-- DoD: a release-candidate tag produces 6 verified archives;‭ G13.
+- linux x64 gnu+musl,⁤ linux aarch64, macOS x64+arm64,︆ windows x64 (F8); patch your reusable workflow or inline;⁮ zigbuild/cross; per-target smoke (`--version`,‪ `doctor --json`,‪ qemu for aarch64);‌ sha256+minisig on all.⁭
+- DoD: RC tag produces 6 verified archives;‭ G13.
 
-**M7.2 — Unified release pipeline · 3 ad · release-plz.yml, cliff.toml, docs/RELEASE.md**
+**M7.2 — Unified release pipeline · 3 ad · release-plz, cliff.toml, docs/RELEASE.md**
 
-- One runbook: release-plz PR → merge → tag → binaries (M7.1) → SBOM/provenance/minisig attach → crates.︈io publish (M8.1) → install-channel bumps (M7.3); full dry-run rehearsal documented with output;‪ key/token inventory cross-referenced to M9.︍4 bus-factor runbook.⁬
-- DoD: rehearsal completed end-to-end in dry-run;​ G13+G16.
+- Runbook: release-plz PR → merge → tag → binaries → SBOM/provenance/minisig → crates.io (M8.1; tuvix already published per RT.︎1) → channel bumps; dry-run rehearsal with output;⁤ key/token inventory cross-ref M9.︌4.︌
+- DoD: rehearsal complete; G13+G16.
 
-**M7.3 — Install channels · 4 ad · kod-cli Cargo.toml, scripts/, companion repos**
+**M7.3 — Install channels · 4 ad · manifests, scripts/, companion repos**
 
-- `cargo-binstall` metadata; `install.sh` with sha256+minisig verification;⁣ Homebrew tap; Scoop bucket; winget PR; Nix flake; headless Docker image (`kod serve`).‎ Every channel gets a CI smoke-install test on its platform.⁮
-- DoD: ≥5 channels install-and-run verified in CI;⁣ README install section rewritten to measured reality;︍ G13.
+- cargo-binstall metadata; install.︎sh with sha256+minisig;︂ Homebrew tap; Scoop; winget; Nix flake; headless Docker (`kod serve`);︇ CI smoke-install per channel.︊
+- DoD: ≥5 channels verified;⁢ README install rewritten to reality;︆ G13.
 
 **M7.4 — Reproducible builds · 2 ad · release workflow, docs**
 
-- Two-run byte-identity check for musl (strip+fat-LTO should be deterministic;︈ `SOURCE_DATE_EPOCH`);︈ document the verification command;︌ gate only after identity is measured stable across runners.︊
-- DoD: identity measurement in claims ledger;⁮ verification docs.
+- Two-run byte-identity for musl (SOURCE_DATE_EPOCH); verification command docs;︆ gate after measured stability.︌
+- DoD: identity in CLAIMS;︅ docs.
 
-**M7.5 — Windows parity · 2.5 ad · kod-tools (patch, paths), kod-core-serve (transport), kod-tui**
+**M7.5 — Windows parity · 2.5 ad · kod-tools paths/patch, transport, kod-tui**
 
-- Path-semantics audit (UNC, long paths, CRLF in patch/edit), console VT handling,⁯ named-pipe transport tests in CI (transport exists — extend), installer smoke; remaining gaps documented,︋ not hidden.
-- DoD: Windows G2 fully green incl.︍ new tests; gap list in docs.‌
+- UNC/long paths/CRLF in patch/edit; VT console; **tuvix crossterm backend on Windows Terminal** (render + mouse + paste smoke);⁪ named-pipe tests; installer smoke; gap list documented.︇
+- DoD: Windows G2 green incl.⁭ new tests.
 
 **M7.6 — macOS signing decision · 1 ad · docs/RELEASE.md**
 
-- Decision record: notarization cost/benefit for a solo OSS maintainer;⁯ if skipped, ad-hoc codesign + documented Gatekeeper path;︉ if adopted, wire into M7.‍1.‍
-- DoD: decision recorded with rationale;︋ whichever path chosen is tested.︋
+- Notarization cost/benefit record for solo OSS;⁫ skipped ⇒ ad-hoc codesign + Gatekeeper path docs;‌ adopted ⇒ wire into M7.‍1.‍
+- DoD: decision recorded; chosen path tested.⁮
 
 **M7.7 — Support & version policy · 1.5 ad · SUPPORT.md, docs/**
 
-- Supported versions table;‬ MSRV policy (N-2 stable, bump = minor release + changelog note);︄ edition policy; deprecation cycle (≥1 minor with warning);︅ `commit-check` (exists) enforced on PR titles.︈
-- DoD: policy docs linked from README/CONTRIBUTING; G4.
+- Supported-versions table; MSRV N-2 policy (bump = minor + changelog);︂ edition policy; deprecation ≥1 minor with warning;︅ commit-check enforced on PR titles.︈
+- DoD: policies linked; G4.
 
 ---
 
-### R8 — Library API & crates.io · 16 ad · P0 for “library” readiness
+### R8 — Library API & crates.io · 16 ad · P0 for library readiness
 
-**M8.1 — Unblock publishing · 3.5 ad · workspace Cargo.toml, typesafe-ai-rs (your repo), provider crates**
+**M8.1 — Unblock publishing · 3.5 ad · workspace Cargo.toml, typesafe-ai-rs fork, providers**
 
-- Publish `elcoosp/typesafe-ai-rs` v0.‎1.‎0 to crates.‪io (you own it) or vendor it behind the `jev` feature; replace the git pin with a version req (F9); audit `adk-core/adk-model 2.2` (license, maintenance, MSRV) and isolate behind provider features (M6.3); shrink `docs/publish-blocked.txt` to empty.
-- DoD: publish dry-run job green with **zero** allowlist entries and `exit 0` removed (M0.3 mechanism); G5.
+- Publish chain: tuvix done (RT.1) → resolve `typesafe-ai-rs` (your fork of gilljon/typesafe-ai-rs, rev 35e6f7f6): publish fork under a distinct name,⁡ vendor behind `jev` feature, or upstream publish — pick, document; replace git pin with version req;⁢ audit adk-core/adk-model 2.2 (license/maintenance/MSRV), isolate behind provider features;︋ shrink publish-blocked.︎txt to empty.⁫
+- DoD: dry-run green, zero allowlist, `exit 0` gone; G5.
 
 **M8.2 — Public-API governance · 2.5 ad · CI, docs/api/**
 
-- `cargo public-api` snapshot per publishable crate committed under `docs/api/`;︉ `cargo-semver-checks` PR job (G12); intentional-break protocol: changelog entry + migration note + snapshot update in same PR.‬
-- DoD: G12 live; a deliberate breaking change fails CI (prove, revert).
+- cargo-public-api snapshots per publishable crate;⁮ cargo-semver-checks PR job (G12); intentional-break protocol (changelog + migration + snapshot in same PR).‬
+- DoD: G12 live; deliberate break fails CI (prove, revert).
 
-**M8.3 — Embedder facade + examples · 3 ad · new `crates/kod` facade (sanctioned), examples/**
+**M8.3 — Embedder facade + examples · 3 ad · new crates/kod facade (sanctioned), examples/**
 
-- Facade crate `kod` re-exporting engine/provider/tools/config with a prelude so embedders take one dependency;︍ `examples/embedded_agent.rs` running a full tool loop against MockProvider offline;⁮ `pub(crate)` audit: stop re-exporting all of `kod-core-state` through `kod-core`'s public surface where not needed (keep characterization tests byte-identical).
-- DoD: example runs in CI (`cargo run --example`); facade doctests; G2+G12.
+- Facade re-exporting engine/provider/tools/config + prelude; `examples/embedded_agent.rs` full offline tool loop;﻿ pub(crate) audit of kod-core's re-exports (characterization byte-identical).
+- DoD: example runs in CI;⁪ doctests; G2+G12.
 
 **M8.4 — Doc completeness for libraries · 2.5 ad · leaf crates, kod-tools**
 
-- `#![deny(missing_docs)]` on public API of leaf crates (types/error/config/provider/…); replace the `unimplemented!()` doc placeholders in `kod-tools/src/lib.rs` example with real compiling code; deny `broken_intra_doc_links` in the docs job.
-- DoD: G4 with denies; every public type has at least one compiling example or an explicit `# No example` rationale.
+- `#![deny(missing_docs)]` on leaf-crate public APIs;⁠ replace unimplemented!() doc placeholders with compiling code;‭ deny broken_intra_doc_links.
+- DoD: G4 with denies;︌ every public type has an example or explicit rationale.⁯
 
 **M8.5 — Stability contract · 2 ad · docs/STABILITY.md**
 
-- What stabilizes at 1.0: wire types, `Tool` + `LlmProvider` traits, config schema, session-log format, CLI exit codes, serve protocol v1. What stays unstable: engine internals, TUI, jev. Experimental modules feature-gated. This doc is the 1.0 checklist backbone (M10.3).
-- DoD: contract reviewed against `docs/api/` snapshots; G4+G16.
+- Stabilize at 1.‭0: wire types, Tool + LlmProvider traits,‭ config schema, session-log format (incl. SessionSnapshot activity_groups), CLI exit codes,︊ serve protocol v1.︃ Unstable: engine internals, TUI, jev. Experimental behind features.︊
+- DoD: reviewed vs docs/api snapshots; G4+G16.
 
-**M8.6 — Format versioning · 2.5 ad · kod-core-state (session_log, trace), kod-core (fixture), docs/schemas/**
+**M8.6 — Format versioning · 2.5 ad · session_log/trace/fixture, docs/schemas/**
 
-- Schema-version fields on JSONL session logs, traces, fixtures; replay/migration tests across versions (old log → new kod); export JSON Schemas under `docs/schemas/` and validate in CI.
-- DoD: cross-version replay tests; schema validation job; G2+G9.
+- Schema-version fields on JSONL logs/traces/fixtures; cross-version replay tests;‬ exported JSON Schemas validated in CI (SessionSnapshot already has schema_version + serde defaults — extend the pattern).‎
+- DoD: cross-version tests; schema job; G2+G9.
 
 ---
 
 ### R9 — Docs, community & launch · 14 ad · P1
 
-**M9.1 — Docs completeness ratchet · 3 ad · kod-docs, scripts/check-docs.sh**
+**M9.1 — Docs completeness ratchet · 3 ad · kod-docs, check-docs.sh**
 
-- Every subcommand: guide section + reference entry; every config key: default + clamp range; every tool: schema + permissions + example; EN/FR parity enforced (M0.7); versioned docs + `llms.txt` via your docs-toolkit pipeline.
-- DoD: drift script extended checks green; G4.
+- Every subcommand/config key/tool documented; **activity rail user docs** (pills, click, o key, trace drawer, +N overflow) in guides + tui-keys reference;‪ EN/FR parity; versioned docs + llms.‍txt via toolkit.︎
+- DoD: extended drift checks green;⁬ G4.
 
 **M9.2 — Tutorials with proof · 2.5 ad · kod-docs tutorials/**
 
-- Quickstart with a real recorded Ollama transcript; first-session; skill-authoring; swarm; remote/daemon; Zed editor. Commit `vhs` tapes + asciinema casts; a script extracts every documented command and validates it against `--help` (no invented flags).
-- DoD: command-validation script in G4; casts embedded.
+- Quickstart with recorded Ollama transcript;⁠ first-session; skill-authoring; swarm; remote/daemon; Zed; vhs tapes + asciinema;︈ command-extraction validator vs --help.
+- DoD: validator in G4;⁪ casts embedded.
 
 **M9.3 — examples/ directory · 2 ad · examples/**
 
-- ≥8 runnable examples: custom tool, custom provider, embedded engine (M8.3), MCP server config, hooks, policy config, swarm goal, telemetry collector (docker-compose). All run offline in CI.
-- DoD: `cargo run --example` matrix in G2.
+- ≥8 runnable: custom tool, custom provider, embedded engine, MCP config, hooks, policy, swarm goal, telemetry collector; all offline in CI.⁣
+- DoD: example matrix in G2.‪
 
 **M9.4 — Community & bus-factor · 1.5 ad · .github/, docs/MAINTENANCE.md**
 
-- Discussions on; `good-first-issue` seeds mapped to roadmap ids; CONTRIBUTING with gate commands + §0 protocol; **bus-factor runbook**: release keys, publish tokens, infra inventory, recovery steps (solo maintainer = documented single point of failure until a co-maintainer exists).
-- DoD: runbook committed (secrets referenced, never embedded); triage labels live.
+- Discussions; good-first-issue seeds mapped to roadmap ids;‌ CONTRIBUTING with gates + §0; bus-factor runbook (release keys incl.‍ tuvix publish tokens,‭ infra inventory, recovery).
+- DoD: runbook committed (secrets referenced, never embedded).
 
 **M9.5 — Launch kit · 3 ad · docs/launch/, README**
 
-- Positioning one-pager (local-first, auditable tool loop, your model); comparison matrix vs aider/claude-code/opencode/goose using **measured claims only**; demo GIF pipeline (vhs); Show HN / r/rust checklist; badge truth audit (M0.1); landing polish. Apply your oss-virality-strategist workflow.
-- DoD: every comparative claim has a ledger entry; launch checklist reviewed.
+- Local-first positioning; comparison vs aider/claude-code/opencode/goose with measured claims only (TUI perf table from RT.︂6 is a launch asset);︃ demo GIFs (vhs) showing the activity rail;‍ Show HN / r/rust checklist; badge truth; oss-virality-strategist workflow.
+- DoD: every comparative claim ledger-backed.︈
 
 **M9.6 — Feedback loop · 2 ad · docs/, .github/**
 
-- Issue→roadmap triage cadence; opt-in privacy-preserving telemetry **design doc** (off by default, no implementation without explicit decision); design-partner interview template; first-10-users onboarding checklist.
-- DoD: process docs live; telemetry design reviewed against M3.3 egress proof.
+- Issue→roadmap triage cadence;⁤ opt-in telemetry design doc (off by default,⁮ no implementation without decision,‌ reviewed against M3.⁣3);⁣ design-partner template; first-10-users checklist.
+- DoD: process live.
 
 ---
 
@@ -495,39 +582,47 @@ _*M6.5 — Compile-time & module seams · 2.5 ad · kod-core → kod-core-* (exi
 
 **M10.1 — 72 h soak · 3.5 ad · scripts/soak.sh, docs/OPERATIONS.md**
 
-- Scripted soak: chat+agent+swarm cycles vs local Ollama, remote attach/detach storms, skill hot-reload churn, memory growth; measure RSS/fd/thread curves, crash count, approval deadlocks; G15 thresholds from M6.6 budgets.
-- DoD: 72 h run with zero crashes and bounded growth; curves archived as evidence.
+- Chat+agent+swarm cycles vs local Ollama;︅ remote attach/detach storms; skill hot-reload churn;︇ memory growth; **TUI left running with streaming + rail expansion cycles** (persistent-DOM leak check);‬ RSS/fd/thread curves; G15 thresholds from M6.⁭6.⁭
+- DoD: 72 h, zero crashes, bounded growth; curves archived.
 
 **M10.2 — Incident runbook · 2 ad · docs/RUNBOOK.md**
 
-- Detection+recovery for: corrupted memory db (M1.4), poisoned skill (M5.7 provenance), runaway budget (M4.7), stuck approval (M4.5), stale socket (M3.8), provider outage (M2.3 fallback chains). Every entry: symptom → doctor field → exact command.
-- DoD: each incident drilled once in a test or scripted drill; cross-linked from TROUBLESHOOTING.
+- Corrupted memory db,‬ poisoned skill, runaway budget, stuck approval, stale socket, provider outage, **ghosted TUI frame** (RT.4 repro + fingerprint invalidation);︆ each: symptom → doctor field → exact command.⁣
+- DoD: each drilled once;⁮ cross-linked.
 
 **M10.3 — GA gate & v1.0.0 · 2.5 ad · everything**
 
-- G-FINAL: G0–G14 green, zero open P0/P1, panic budget ≤ target, publish allowlist empty, 6-target archives verified, ≥5 install channels live, evals ledger current, threat model reviewed, soak clean, STABILITY contract satisfied. Tag `v1.0.0`; publish crates in dep order; launch per M9.5.
-- DoD: the tag exists and every claim in the launch post traces to evidence.
+- G-FINAL: G0–G14 green; RT merged; migration report current;︊ zero open P0/P1; panic budget ≤ target;︄ allowlist empty; 6 archives verified;︄ ≥5 channels; evals ledger current;⁢ threat model reviewed;⁬ soak clean; STABILITY satisfied. Tag v1.0.0; publish in dep order;︂ launch per M9.︎5.︎
+- DoD: tag exists; every launch claim traces to evidence.⁢
 
 **M10.4 — Post-GA cadence · 2 ad · docs/MAINTENANCE.md, .github/**
 
-- Monthly patch / quarterly minor cadence; dependabot auto-merge policy (patch-level, gates green); quarterly security review (threat model + fuzz triage + audit); roadmap v2 seeding from triage.
-- DoD: cadence calendar + auto-merge rules live.
+- Monthly patch / quarterly minor; dependabot auto-merge (patch, gates green); quarterly security review;⁬ roadmap v2 from triage.‪
+- DoD: cadence + rules live.⁪
 
----
-
-## 3. Machine-readable ratchet skeleton (`docs/roadmap-status.toml`)
+## 4. Machine-readable ratchet skeleton (`docs/roadmap-status.toml`)
 
 ```toml
-schema = 1
-baseline_commit = "f33bf699"
+schema = 2
+baseline_commit = "7b67a5b01b4fb8af40816a676458c7e3a1325909"
+baseline_branch = "feat/tuvix"
 roadmap = "docs/ROADMAP-PRODUCTION.md"
+supersedes = "v1.0.0 (baseline f33bf699)"
 
-# status: todo | in-progress | done | blocked
-# done requires evidence (shas, test names, measured outputs). Budgets live in docs/budgets.toml.
+# status: todo | in-progress | done | blocked. done requires evidence.
+# R0-R10 ids carried from v1; RT is new. Header count must equal row count (G16).
 
-[[m]] id="M0.1" rel="R0" est=2.0 deps=[] gates=["G4"] status="todo" evidence=[]
+[[m]] id="RT.1" rel="RT" est=3.0 deps=[] gates=["G0","G16"] status="todo" evidence=[]
+[[m]] id="RT.2" rel="RT" est=1.0 deps=[] gates=["G1","G16"] status="todo" evidence=[]
+[[m]] id="RT.3" rel="RT" est=2.5 deps=["RT.2"] gates=["G2"] status="todo" evidence=[]
+[[m]] id="RT.4" rel="RT" est=2.0 deps=["RT.3"] gates=["G2"] status="todo" evidence=[]
+[[m]] id="RT.5" rel="RT" est=3.0 deps=["RT.1","RT.4"] gates=["G2"] status="todo" evidence=[]
+[[m]] id="RT.6" rel="RT" est=2.5 deps=["RT.1","RT.5"] gates=["G10"] status="todo" evidence=[]
+[[m]] id="RT.7" rel="RT" est=2.5 deps=["RT.1"] gates=["G2"] status="todo" evidence=[]
+[[m]] id="RT.8" rel="RT" est=1.5 deps=[] gates=["G2"] status="todo" evidence=[]
+[[m]] id="M0.1" rel="R0" est=2.0 deps=["RT.6"] gates=["G4"] status="todo" evidence=[]
 [[m]] id="M0.2" rel="R0" est=1.5 deps=[] gates=["G16"] status="todo" evidence=[]
-[[m]] id="M0.3" rel="R0" est=2.0 deps=["M0.2"] gates=["G1","G16"] status="todo" evidence=[]
+[[m]] id="M0.3" rel="R0" est=2.0 deps=["M0.2","RT.2"] gates=["G1","G16"] status="todo" evidence=[]
 [[m]] id="M0.4" rel="R0" est=3.0 deps=["M0.3"] gates=["G1","G2","G3"] status="todo" evidence=[]
 [[m]] id="M0.5" rel="R0" est=2.0 deps=["M0.1"] gates=["G4","G16"] status="todo" evidence=[]
 [[m]] id="M0.6" rel="R0" est=1.5 deps=[] gates=["G4"] status="todo" evidence=[]
@@ -535,7 +630,7 @@ roadmap = "docs/ROADMAP-PRODUCTION.md"
 [[m]] id="M1.1" rel="R1" est=1.5 deps=["M0.3"] gates=["G6"] status="todo" evidence=[]
 [[m]] id="M1.2" rel="R1" est=5.0 deps=["M1.1"] gates=["G2","G3","G6"] status="todo" evidence=[]
 [[m]] id="M1.3" rel="R1" est=3.0 deps=["M1.1"] gates=["G2","G6"] status="todo" evidence=[]
-[[m]] id="M1.4" rel="R1" est=2.5 deps=[] gates=["G2"] status="todo" evidence=[]
+[[m]] id="M1.4" rel="R1" est=2.5 deps=["RT.7"] gates=["G2"] status="todo" evidence=[]
 [[m]] id="M1.5" rel="R1" est=2.0 deps=[] gates=["G2","G6"] status="todo" evidence=[]
 [[m]] id="M1.6" rel="R1" est=3.0 deps=[] gates=["G1","G2"] status="todo" evidence=[]
 [[m]] id="M1.7" rel="R1" est=2.5 deps=[] gates=["G2","G9"] status="todo" evidence=[]
@@ -555,7 +650,7 @@ roadmap = "docs/ROADMAP-PRODUCTION.md"
 [[m]] id="M3.4" rel="R3" est=3.0 deps=["M3.1"] gates=["G2","G11"] status="todo" evidence=[]
 [[m]] id="M3.5" rel="R3" est=2.5 deps=["M3.1"] gates=["G2","G11"] status="todo" evidence=[]
 [[m]] id="M3.6" rel="R3" est=2.5 deps=["M3.1"] gates=["G2","G11"] status="todo" evidence=[]
-[[m]] id="M3.7" rel="R3" est=3.0 deps=[] gates=["G5","G8"] status="todo" evidence=[]
+[[m]] id="M3.7" rel="R3" est=3.0 deps=["RT.1"] gates=["G5","G8"] status="todo" evidence=[]
 [[m]] id="M3.8" rel="R3" est=2.5 deps=[] gates=["G2","G8"] status="todo" evidence=[]
 [[m]] id="M3.9" rel="R3" est=2.0 deps=["M3.7"] gates=["G2"] status="todo" evidence=[]
 [[m]] id="M4.1" rel="R4" est=4.0 deps=["M1.7","M2.1"] gates=["G9"] status="todo" evidence=[]
@@ -565,20 +660,20 @@ roadmap = "docs/ROADMAP-PRODUCTION.md"
 [[m]] id="M4.5" rel="R4" est=3.0 deps=["M3.8","M4.1"] gates=["G2","G9"] status="todo" evidence=[]
 [[m]] id="M4.6" rel="R4" est=2.0 deps=["M1.4"] gates=["G2","G14"] status="todo" evidence=[]
 [[m]] id="M4.7" rel="R4" est=2.0 deps=["M2.5","M4.1"] gates=["G2","G9"] status="todo" evidence=[]
-[[m]] id="M4.8" rel="R4" est=2.0 deps=[] gates=["G2"] status="todo" evidence=[]
+[[m]] id="M4.8" rel="R4" est=2.0 deps=["RT.8"] gates=["G2"] status="todo" evidence=[]
 [[m]] id="M4.9" rel="R4" est=1.5 deps=["M4.1"] gates=["G2","G9"] status="todo" evidence=[]
 [[m]] id="M5.1" rel="R5" est=3.0 deps=["M1.3"] gates=["G2"] status="todo" evidence=[]
-[[m]] id="M5.2" rel="R5" est=3.0 deps=[] gates=["G2"] status="todo" evidence=[]
-[[m]] id="M5.3" rel="R5" est=2.0 deps=["M5.2"] gates=["G2"] status="todo" evidence=[]
+[[m]] id="M5.2" rel="R5" est=3.0 deps=["RT.4"] gates=["G2"] status="todo" evidence=[]
+[[m]] id="M5.3" rel="R5" est=2.0 deps=["RT.5","M5.2"] gates=["G2"] status="todo" evidence=[]
 [[m]] id="M5.4" rel="R5" est=2.5 deps=[] gates=["G2","G4"] status="todo" evidence=[]
 [[m]] id="M5.5" rel="R5" est=1.5 deps=["M2.9","M3.3","M3.4","M1.4"] gates=["G2","G4"] status="todo" evidence=[]
 [[m]] id="M5.6" rel="R5" est=2.0 deps=["M3.8"] gates=["G2","G8"] status="todo" evidence=[]
-[[m]] id="M5.7" rel="R5" est=2.5 deps=[] gates=["G2","G4"] status="todo" evidence=[]
+[[m]] id="M5.7" rel="R5" est=2.5 deps=["RT.7"] gates=["G2","G4"] status="todo" evidence=[]
 [[m]] id="M5.8" rel="R5" est=2.0 deps=[] gates=["G2"] status="todo" evidence=[]
 [[m]] id="M5.9" rel="R5" est=1.5 deps=["M4.5"] gates=[] status="todo" evidence=[]
-[[m]] id="M6.1" rel="R6" est=3.0 deps=[] gates=["G10"] status="todo" evidence=[]
+[[m]] id="M6.1" rel="R6" est=3.0 deps=["RT.6"] gates=["G10"] status="todo" evidence=[]
 [[m]] id="M6.2" rel="R6" est=2.5 deps=["M6.1"] gates=["G10"] status="todo" evidence=[]
-[[m]] id="M6.3" rel="R6" est=3.5 deps=["M0.3"] gates=["G0","G2"] status="todo" evidence=[]
+[[m]] id="M6.3" rel="R6" est=3.5 deps=["M0.3","RT.1"] gates=["G0","G2"] status="todo" evidence=[]
 [[m]] id="M6.4" rel="R6" est=2.5 deps=["M6.3"] gates=["G10","G13"] status="todo" evidence=[]
 [[m]] id="M6.5" rel="R6" est=2.5 deps=["M6.1"] gates=["G0","G2","G3"] status="todo" evidence=[]
 [[m]] id="M6.6" rel="R6" est=2.0 deps=["M4.8","M6.1"] gates=["G10"] status="todo" evidence=[]
@@ -586,39 +681,35 @@ roadmap = "docs/ROADMAP-PRODUCTION.md"
 [[m]] id="M7.2" rel="R7" est=3.0 deps=["M7.1","M8.1"] gates=["G13","G16"] status="todo" evidence=[]
 [[m]] id="M7.3" rel="R7" est=4.0 deps=["M7.1"] gates=["G13"] status="todo" evidence=[]
 [[m]] id="M7.4" rel="R7" est=2.0 deps=["M7.1"] gates=["G13"] status="todo" evidence=[]
-[[m]] id="M7.5" rel="R7" est=2.5 deps=["M3.4","M3.8"] gates=["G2"] status="todo" evidence=[]
+[[m]] id="M7.5" rel="R7" est=2.5 deps=["M3.4","M3.8","RT.5"] gates=["G2"] status="todo" evidence=[]
 [[m]] id="M7.6" rel="R7" est=1.0 deps=["M7.1"] gates=["G13"] status="todo" evidence=[]
 [[m]] id="M7.7" rel="R7" est=1.5 deps=[] gates=["G4"] status="todo" evidence=[]
-[[m]] id="M8.1" rel="R8" est=3.5 deps=["M0.3","M6.3"] gates=["G5"] status="todo" evidence=[]
+[[m]] id="M8.1" rel="R8" est=3.5 deps=["M0.3","M6.3","RT.1"] gates=["G5"] status="todo" evidence=[]
 [[m]] id="M8.2" rel="R8" est=2.5 deps=["M8.1"] gates=["G12"] status="todo" evidence=[]
 [[m]] id="M8.3" rel="R8" est=3.0 deps=["M8.2"] gates=["G2","G12"] status="todo" evidence=[]
 [[m]] id="M8.4" rel="R8" est=2.5 deps=["M0.1"] gates=["G4"] status="todo" evidence=[]
 [[m]] id="M8.5" rel="R8" est=2.0 deps=["M8.2"] gates=["G4","G16"] status="todo" evidence=[]
 [[m]] id="M8.6" rel="R8" est=2.5 deps=["M4.1"] gates=["G2","G9"] status="todo" evidence=[]
-[[m]] id="M9.1" rel="R9" est=3.0 deps=["M0.7","M5.1","M5.4"] gates=["G4"] status="todo" evidence=[]
+[[m]] id="M9.1" rel="R9" est=3.0 deps=["M0.7","M5.1","M5.4","RT.5"] gates=["G4"] status="todo" evidence=[]
 [[m]] id="M9.2" rel="R9" est=2.5 deps=["M9.1"] gates=["G4"] status="todo" evidence=[]
 [[m]] id="M9.3" rel="R9" est=2.0 deps=["M8.3"] gates=["G2"] status="todo" evidence=[]
 [[m]] id="M9.4" rel="R9" est=1.5 deps=["M0.6"] gates=["G4"] status="todo" evidence=[]
-[[m]] id="M9.5" rel="R9" est=3.0 deps=["M6.2","M9.2"] gates=["G4"] status="todo" evidence=[]
+[[m]] id="M9.5" rel="R9" est=3.0 deps=["M6.2","M9.2","RT.6"] gates=["G4"] status="todo" evidence=[]
 [[m]] id="M9.6" rel="R9" est=2.0 deps=["M3.3"] gates=["G4"] status="todo" evidence=[]
-[[m]] id="M10.1" rel="R10" est=3.5 deps=["M6.6","M4.4","M4.5"] gates=["G15"] status="todo" evidence=[]
+[[m]] id="M10.1" rel="R10" est=3.5 deps=["M6.6","M4.4","M4.5","RT.4"] gates=["G15"] status="todo" evidence=[]
 [[m]] id="M10.2" rel="R10" est=2.0 deps=["M5.5","M4.6"] gates=["G4"] status="todo" evidence=[]
 [[m]] id="M10.3" rel="R10" est=2.5 deps=["M7.2","M7.3","M8.5","M9.5","M10.1","M10.2"] gates=["G0","G1","G2","G3","G4","G5","G6","G7","G8","G9","G10","G11","G12","G13","G14","G15","G16"] status="todo" evidence=[]
 [[m]] id="M10.4" rel="R10" est=2.0 deps=["M10.3"] gates=["G16"] status="todo" evidence=[]
 ```
 
-## 4. Critical path & parallelism
+## 5. Critical path
 
 ```
-R0 (14 ad) ──┬─▶ R1 (22) ─┐
-             ├─▶ R2 (20) ─┼─▶ R4 (22) ─┐
-             ├─▶ R3 (24) ─┘            ├─▶ R7 (18) ─┐
-             └─▶ R6.3 ──▶ R8.1 ─▶ R8 ──┘            ├─▶ R10 (10) ─▶ v1.0.0
-                 R5 (20) after R1.3/R3 core ─▶ R9 (14) ─┘
+RT (18 ad, feat/tuvix) ──merge──▶ R0 (14) ──┬─▶ R1 (22) ─┐
+                                          ├─▶ R2 (20) ─┼─▶ R4 (22) ─┐
+                                          ├─▶ R3 (24) ─┘            ├─▶ R7 (18) ─┐
+                                          └─▶ R6.3 ─▶ R8.1 ─▶ R8 ───┘            ├─▶ R10 (10) ─▶ v1.0.0
+                                              R5 (20) after RT/R1.3 ─▶ R9 (14) ──┘
 ```
 
-R1/R2/R3 are independent tracks after R0 and can run as interleaved sessions; R7.2 is the join point that needs R8.1 (crates.io) — start M8.1 early (it's mostly work in your _other_ repo, `typesafe-ai-rs`). **Total ≈196 agent-days**; at 3 milestones/session and your 10-hour agent days, that's roughly 30–35 sessions to GA.
-
----
-
-Two honest caveats from the read: (1) the unwrap census is a heuristic (pre-`#[cfg(test)]` split) — M1.1 replaces it with an exact syn-based baseline before any budget is enforced; (2) the CI comment claiming providers are blocked by the `typesafe-ai-rs` git pin may be stale (providers list `adk-*`, `kod-core` lists `typesafe-ai-rs`) — M8.1 verifies the actual dependency chain via `cargo tree` before choosing publish order. Everything else above is verified at `f33bf699`. Want me to also generate the `AGENTS.md` + `scripts/roadmap.sh` + first session prompt for R0 as paste-ready files?
+**Total: 88 milestones, 214 agent-days** (RT 18 + R0 14 + R1 22 + R2 20 + R3 24 + R4 22 + R5 20 + R6 16 + R7 18 + R8 16 + R9 14 + R10 10).︎ At 2–4 milestones/session ≈ 30–35 sessions to GA.‬ First session: **RT.1 + RT.2 + RT.8** (unblocks CI immediately;‌ RT.8 is independent).︅ The two cross-repo actions only you can do are in RT.⁬1 (tag/publish tuvix) and M8.1 (typesafe-ai-rs fork decision) — everything else is agent-executable.⁯
