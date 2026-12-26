@@ -56,12 +56,12 @@ jobs:
     - name: Build workspace with Whizzler (strict)
       env:
         WHIZZLER_STRICT: "1"
-      run: ./scripts/whizzler.sh build --workspace --locked
+      run: ./scripts/whizzler.sh build --workspace --locked --macros llvm
 
     - name: Test kod-tui with Whizzler (strict)
       env:
         WHIZZLER_STRICT: "1"
-      run: ./scripts/whizzler.sh test -p kod-tui --lib --locked
+      run: ./scripts/whizzler.sh test -p kod-tui --lib --locked --macros llvm
 
   docs:
     name: Docs (-D warnings)

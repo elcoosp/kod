@@ -52,11 +52,11 @@ changelog-latest:
 
 # Build the workspace with the whizzler drop-in compiler
 wz-build:
-    WHIZZLER_STRICT=1 ./scripts/whizzler.sh build --workspace --locked
+    WHIZZLER_STRICT=1 ./scripts/whizzler.sh build --workspace --locked --macros llvm
 
 # Run the workspace tests through whizzler
 wz-test:
-    WHIZZLER_STRICT=1 ./scripts/whizzler.sh test --workspace --locked
+    WHIZZLER_STRICT=1 ./scripts/whizzler.sh test --workspace --locked --macros llvm
 
 # Show the whizzler installation health
 wz-checkup:

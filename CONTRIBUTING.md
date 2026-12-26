@@ -31,7 +31,7 @@ Thank you for your interest in contributing to KOD! This document provides guide
    ```bash
    curl -fsSL https://github.com/WhizzleWhizzle/whizzler/releases/latest/download/install.sh | sh
    ./scripts/whizzler.sh checkup
-   ./scripts/whizzler.sh build --workspace --locked
+   ./scripts/whizzler.sh build --workspace --locked --macros llvm
    ```
    The wrapper resolves the toolchain matching the installed Whizzler plugin.
    `just wz-build`, `just wz-test`, and `just wz-checkup` are the same entry points.
