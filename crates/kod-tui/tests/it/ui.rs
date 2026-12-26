@@ -944,7 +944,7 @@ mod header_and_status {
         let mut app = KodApp::new();
         app.set_goal("fix the failing test");
         let text = render_header(&app, 200);
-        assert!(text.contains("●"), "goal bullet, got: {text}");
+        assert!(text.contains("◉"), "goal bullet, got: {text}");
         assert!(
             text.contains("fix the failing test"),
             "goal text, got: {text}"
@@ -958,7 +958,7 @@ mod header_and_status {
         let long = "x".repeat(80);
         app.set_goal(&long);
         let text = render_header(&app, 300);
-        assert!(text.contains("●"), "goal bullet present, got: {text}");
+        assert!(text.contains("◉"), "goal bullet present, got: {text}");
         assert!(
             text.contains("…"),
             "long goal must be truncated with …, got: {text}"

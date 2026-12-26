@@ -336,7 +336,7 @@ impl ChatWidget {
             MessageRole::System | MessageRole::Agent(_) => {
                 let (glyph, label, role_style, body_style) = match message.role {
                     MessageRole::System => (
-                        "○",
+                        "◦",
                         "sys",
                         Style::default().fg(theme.system),
                         Style::default().fg(theme.muted),

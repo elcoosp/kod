@@ -581,7 +581,7 @@ pub enum ConfirmKind {
 }
 
 /// Spinner frames for the "thinking" indicator
-pub const SPINNER_FRAMES: &[&str] = &["|", "/", "-", "\\"];
+pub const SPINNER_FRAMES: &[&str] = &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 
 /// Main application state
 pub struct KodApp {

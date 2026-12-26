@@ -63,7 +63,7 @@ impl AgentPanelWidget {
                 let (marker, marker_style) = if view.failure.is_some() {
                     ("✗ ", error_style)
                 } else if view.retry_note.is_some() {
-                    ("↻ ", warn_style)
+                    ("⟳ ", warn_style)
                 } else if view.finished {
                     ("● ", ok_style)
                 } else {

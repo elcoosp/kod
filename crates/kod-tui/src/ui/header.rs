@@ -72,7 +72,7 @@ impl HeaderWidget {
                 goal.to_string()
             };
             left.push(Span::styled(" │ ", dim));
-            left.push(Span::styled(format!("● {shown}"), paint(theme.system)));
+            left.push(Span::styled(format!("◉ {shown}"), paint(theme.system)));
         }
 
         // Network indicator: visible whenever the effective network
@@ -181,7 +181,7 @@ const METER_CELLS: usize = 8;
 )]
 fn meter_parts(usage: f64) -> (String, u32) {
     let filled = ((usage.clamp(0.0, 1.0) * METER_CELLS as f64).round() as usize).min(METER_CELLS);
-    let bar = format!("{}{}", "█".repeat(filled), "░".repeat(METER_CELLS - filled));
+    let bar = format!("{}{}", "▰".repeat(filled), "▱".repeat(METER_CELLS - filled));
     let pct = (usage.clamp(0.0, 9.99) * 100.0).round() as u32;
     (bar, pct)
 }

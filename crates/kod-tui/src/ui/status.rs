@@ -114,7 +114,7 @@ impl StatusWidget {
         if app.is_generating() {
             let running = app.running_tool_count();
             let phase = if running > 1 {
-                format!("● {running} tools running…")
+                format!("⚙ {running} tools running…")
             } else if matches!(app.phase(), crate::app::GenPhase::ExecutingTool(_))
                 && app.show_tools()
             {

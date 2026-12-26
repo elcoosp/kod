@@ -14,7 +14,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Borders, Paragraph, Widget};
+use ratatui::widgets::{Block, Borders, Paragraph, Widget};
 
 /// Widget for user input, always docked at the bottom of the screen
 pub struct InputWidget;
@@ -44,10 +44,9 @@ impl InputWidget {
 
         let block = Block::default()
             .borders(Borders::ALL)
-            .border_type(BorderType::Rounded)
             .border_style(Style::default().fg(border))
             .title_top(Line::from(vec![
-                Span::styled("›", title_style),
+                Span::styled("❯", title_style),
                 Span::styled(title.to_string(), title_style),
             ]))
             .title_top(Line::from(Span::styled(format!(" {hint} "), hint_style)).right_aligned());
@@ -67,7 +66,7 @@ impl InputWidget {
                 "Press i to type · / for commands · ? help · q to quit"
             };
             let mut spans = vec![Span::styled(
-                "› ",
+                "❯ ",
                 Style::default()
                     .fg(theme.accent)
                     .add_modifier(Modifier::BOLD),
@@ -98,7 +97,7 @@ impl InputWidget {
             };
             for row in view.rows.iter().skip(start).take(vis_h.max(1)) {
                 let prompt = if row.logical == 0 && row.first {
-                    "› "
+                    "❯ "
                 } else if row.first {
                     "… "
                 } else {
