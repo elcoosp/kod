@@ -27,6 +27,15 @@ Thank you for your interest in contributing to KOD! This document provides guide
    cargo test --workspace
    ```
 
+   **Optional — faster builds with [Whizzler](https://github.com/WhizzleWhizzle/whizzler):**
+   ```bash
+   curl -fsSL https://github.com/WhizzleWhizzle/whizzler/releases/latest/download/install.sh | sh
+   ./scripts/whizzler.sh checkup
+   ./scripts/whizzler.sh build --workspace --locked
+   ```
+   The wrapper resolves the toolchain matching the installed Whizzler plugin.
+   `just wz-build`, `just wz-test`, and `just wz-checkup` are the same entry points.
+
 4. **Run the CLI:**
    ```bash
    cargo run -- status
