@@ -1,8 +1,8 @@
 //! Top bar of the TUI — connects the engine state to visible feedback.
 //!
-//! Shows model + provider, live generation phase with elapsed time,
-//! connection state (offline retries included), context usage with a
-//! near-limit warning, and the active theme name.
+//! A single aurora band: brand + model on the left, identity badges and
+//! the active goal next, then a right-aligned telemetry cluster with the
+//! context meter bar, session cost and last-turn wall-clock.
 
 use crate::app::KodApp;
 use ratatui::buffer::Buffer;
@@ -22,68 +22,42 @@ impl HeaderWidget {
     }
 
     /// Render the header bar.
+    #[allow(clippy::too_many_lines)]
     pub fn render(&self, app: &KodApp, area: Rect, buf: &mut Buffer) {
+        if area.width == 0 || area.height == 0 {
+            return;
+        }
         let theme = app.theme();
-        let title_style = Style::default()
-            .fg(theme.accent)
-            .add_modifier(Modifier::BOLD);
-        let dim = Style::default().fg(theme.dim);
+        // The whole band shares a subtle elevated surface.
+        buf.set_style(area, Style::default().bg(theme.surface));
 
-        let mut spans = vec![
-            Span::styled(" kod ", title_style),
-            Span::styled(format!("{} ", app.model_label()), dim),
+        let paint = |fg: Color| Style::default().fg(fg).bg(theme.surface);
+        let accent = paint(theme.accent).add_modifier(Modifier::BOLD);
+        let bright = paint(theme.assistant).add_modifier(Modifier::BOLD);
+        let dim = paint(theme.dim);
+        let muted = paint(theme.muted);
+        let chip = |fg: Color| {
+            Style::default()
+                .fg(fg)
+                .bg(theme.surface_alt)
+                .add_modifier(Modifier::BOLD)
+        };
+
+        let mut left: Vec<Span<'static>> = vec![
+            Span::styled(" ◆ ", accent),
+            Span::styled("kod", bright),
+            Span::styled(" ", muted),
+            Span::styled(
+                format!(" {} ", app.model_label()),
+                Style::default().fg(theme.foreground).bg(theme.surface_alt),
+            ),
         ];
 
         if app.is_offline() {
-            spans.push(Span::styled(
+            left.push(Span::styled(" ", muted));
+            left.push(Span::styled(
                 format!(" offline ×{} ", app.consecutive_failures()),
-                Style::default()
-                    .fg(theme.error)
-                    .add_modifier(Modifier::BOLD),
-            ));
-        }
-
-        // Context meter: one figure, colored only when it matters. The
-        // old label carried a trailing percentage duplicating the k/k
-        // fraction, and a separate "ctx nearly full" badge said in
-        // words what the red color already says.
-        let usage = app.context_usage();
-        let ctx_style = if usage > 0.85 {
-            Style::default()
-                .fg(theme.error)
-                .add_modifier(Modifier::BOLD)
-        } else if usage > 0.70 {
-            Style::default().fg(theme.warning)
-        } else {
-            dim
-        };
-        spans.push(Span::styled(
-            format!(
-                " ctx ≈{}/{} ",
-                app.context_tokens_k(),
-                app.context_limit_k()
-            ),
-            ctx_style,
-        ));
-
-        // USD cost, when the endpoint carries a `[pricing]` block. Not
-        // shown at all when pricing is not configured — a fake
-        // `$0.0000` teaches the user that the figure is meaningless.
-        if app.cost_known() {
-            spans.push(Span::styled(
-                format!(" {} ", format_cost(app.session_cost_usd())),
-                dim,
-            ));
-        }
-
-        // Wall-clock the last finished turn took. Lives here instead
-        // of the transcript: a duration row per turn was tried and
-        // removed as noise, but the figure itself is worth one header
-        // slot. Cleared when the next turn begins.
-        if app.has_last_turn_duration() {
-            spans.push(Span::styled(
-                format!(" took {} ", app.last_turn_label()),
-                dim,
+                chip(theme.error),
             ));
         }
 
@@ -97,22 +71,16 @@ impl HeaderWidget {
             } else {
                 goal.to_string()
             };
-            spans.push(Span::styled(
-                format!(" ◉ {shown}"),
-                Style::default().fg(Color::Magenta),
-            ));
+            left.push(Span::styled(" │ ", dim));
+            left.push(Span::styled(format!("● {shown}"), paint(theme.system)));
         }
 
         // Network indicator: visible whenever the effective network
         // access is enabled. Default is off, so this marks a wider
         // blast radius — it stays.
         if app.network_access_enabled() {
-            spans.push(Span::styled(
-                " net:on ",
-                Style::default()
-                    .fg(theme.warning)
-                    .add_modifier(Modifier::BOLD),
-            ));
+            left.push(Span::styled(" ", muted));
+            left.push(Span::styled(" net:on ", chip(theme.warning)));
         }
 
         // Sandbox badge: `off` is rendered as nothing (an absence of a
@@ -120,25 +88,102 @@ impl HeaderWidget {
         // active backend (bwrap/landlock/...) stay visible.
         let sandbox = app.sandbox_label();
         if !sandbox.is_empty() && sandbox != "off" {
+            left.push(Span::styled(" ", muted));
             let (style, label) = if sandbox == "require-missing" {
-                (
-                    Style::default()
-                        .fg(theme.error)
-                        .add_modifier(Modifier::BOLD),
-                    " sandbox:require-missing ".to_string(),
-                )
+                (chip(theme.error), " sandbox:require-missing ".to_string())
             } else {
-                (
-                    Style::default().fg(theme.user).add_modifier(Modifier::BOLD),
-                    format!(" sandbox:{sandbox} "),
-                )
+                (chip(theme.user), format!(" sandbox:{sandbox} "))
             };
-            spans.push(Span::styled(label, style));
+            left.push(Span::styled(label, style));
         }
 
-        let line = Line::from(spans);
-        Widget::render(line, area, buf);
+        // Right cluster: context meter, cost, last turn.
+        let mut right: Vec<Span<'static>> = Vec::new();
+        let usage = app.context_usage();
+        let meter_fg = if usage > 0.85 {
+            theme.error
+        } else if usage > 0.70 {
+            theme.warning
+        } else {
+            theme.success
+        };
+        let meter_style = if usage > 0.85 {
+            paint(theme.error).add_modifier(Modifier::BOLD)
+        } else {
+            paint(meter_fg)
+        };
+        let (bar, pct) = meter_parts(usage);
+        right.push(Span::styled(" ctx ", dim));
+        right.push(Span::styled(bar, meter_style));
+        right.push(Span::styled(
+            format!(
+                " {pct}% {}/{} ",
+                app.context_tokens_k(),
+                app.context_limit_k()
+            ),
+            if usage > 0.70 { meter_style } else { muted },
+        ));
+
+        // USD cost, when the endpoint carries a `[pricing]` block. Not
+        // shown at all when pricing is not configured — a fake
+        // `$0.0000` teaches the user that the figure is meaningless.
+        if app.cost_known() {
+            right.push(Span::styled("· ", dim));
+            right.push(Span::styled(
+                format!("{} ", format_cost(app.session_cost_usd())),
+                paint(theme.success),
+            ));
+        }
+
+        // Wall-clock the last finished turn took. Lives here instead
+        // of the transcript: a duration row per turn was tried and
+        // removed as noise, but the figure itself is worth one header
+        // slot. Cleared when the next turn begins.
+        if app.has_last_turn_duration() {
+            right.push(Span::styled("· ", dim));
+            right.push(Span::styled(
+                format!("took {}", app.last_turn_label()),
+                muted,
+            ));
+        }
+        if let Some(last) = right.last_mut() {
+            // Trim the trailing pad cell so the cluster hugs the edge.
+            let trimmed = last.content.trim_end().to_string();
+            *last = Span::styled(trimmed, last.style);
+        }
+
+        let left_w = spans_width(&left);
+        let right_w = spans_width(&right);
+        let width = area.width as usize;
+        if left_w + 1 + right_w <= width {
+            left.push(Span::raw(" ".repeat(width - left_w - right_w)));
+            left.extend(right);
+        } else {
+            left.push(Span::styled(" ", muted));
+            left.extend(right);
+        }
+
+        Widget::render(Line::from(left), area, buf);
     }
+}
+
+fn spans_width(spans: &[Span<'_>]) -> usize {
+    spans.iter().map(Span::width).sum()
+}
+
+const METER_CELLS: usize = 8;
+
+/// The context meter: eight-cell bar plus rounded percentage.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss
+)]
+fn meter_parts(usage: f64) -> (String, u32) {
+    let filled = ((usage.clamp(0.0, 1.0) * METER_CELLS as f64).round() as usize).min(METER_CELLS);
+    let bar = format!("{}{}", "█".repeat(filled), "░".repeat(METER_CELLS - filled));
+    let pct = (usage.clamp(0.0, 9.99) * 100.0).round() as u32;
+    (bar, pct)
 }
 
 impl Default for HeaderWidget {

@@ -34,14 +34,17 @@ impl AgentPanelWidget {
         let error_style = Style::default()
             .fg(theme.error)
             .add_modifier(Modifier::BOLD);
-        let ok_style = Style::default().fg(theme.user);
+        let ok_style = Style::default().fg(theme.success);
         let warn_style = Style::default().fg(theme.warning);
 
         let mut lines: Vec<Line> = Vec::new();
-        lines.push(Line::from(vec![Span::styled("Agents", title_style)]));
+        lines.push(Line::from(vec![
+            Span::styled("◆ ", title_style),
+            Span::styled("Agents", title_style),
+        ]));
         lines.push(Line::from(Span::styled(
             "─".repeat(area.width as usize),
-            dim,
+            Style::default().fg(theme.border),
         )));
 
         // Snapshot + sort by name for stable order.
@@ -60,17 +63,20 @@ impl AgentPanelWidget {
                 let (marker, marker_style) = if view.failure.is_some() {
                     ("✗ ", error_style)
                 } else if view.retry_note.is_some() {
-                    ("⟳ ", warn_style)
+                    ("↻ ", warn_style)
                 } else if view.finished {
                     ("● ", ok_style)
                 } else {
-                    ("▶ ", label)
+                    ("▶ ", title_style)
                 };
                 lines.push(Line::from(vec![
+                    Span::raw("│ "),
                     Span::styled(marker, marker_style),
                     Span::styled(
                         view.name.clone(),
-                        Style::default().add_modifier(Modifier::BOLD),
+                        Style::default()
+                            .fg(theme.foreground)
+                            .add_modifier(Modifier::BOLD),
                     ),
                 ]));
 

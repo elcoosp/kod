@@ -1,5 +1,6 @@
 //! UI rendering components.
 
+pub mod activity;
 pub mod agent_panel;
 pub mod approval;
 pub mod chat;

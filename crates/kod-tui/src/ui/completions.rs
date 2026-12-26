@@ -9,7 +9,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Clear, List, ListItem, ListState, Widget};
+use ratatui::widgets::{Block, BorderType, Borders, Clear, List, ListItem, ListState, Widget};
 
 /// Popup widget showing available completions above the input
 pub struct CompletionsWidget;
@@ -84,7 +84,8 @@ impl CompletionsWidget {
 
         let block = Block::default()
             .borders(Borders::ALL)
-            .border_style(Style::default().fg(theme.accent))
+            .border_type(BorderType::Rounded)
+            .border_style(Style::default().fg(theme.border))
             .title(Span::styled(
                 title,
                 Style::default()
@@ -95,11 +96,11 @@ impl CompletionsWidget {
             .block(block)
             .highlight_style(
                 Style::default()
-                    .bg(theme.accent)
-                    .fg(theme.background)
+                    .bg(theme.surface_alt)
+                    .fg(theme.accent)
                     .add_modifier(Modifier::BOLD),
             )
-            .highlight_symbol("▶ ");
+            .highlight_symbol("› ");
 
         Clear.render(area, buf);
         ratatui::widgets::StatefulWidget::render(list, area, buf, &mut state);

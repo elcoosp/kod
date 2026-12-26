@@ -1,9 +1,10 @@
 //! Color themes for the TUI.
 //!
-//! The default (`dark`) keeps the exact palette the TUI has always used so
-//! existing users see no change; `light` is a higher-contrast variant for
-//! bright terminals. A `theme.toml` next to the kod config (`theme = "light"`
-//! or a `[theme.colors]` table) overrides the default.
+//! Two presets ship: `dark` (the default "aurora" slate palette) and
+//! `light`, a higher-contrast variant for bright terminals. Both are
+//! semantic: widgets ask for `accent`, `surface`, `success`, ... and
+//! never hardcode an ANSI colour. A `theme.toml` next to the kod config
+//! (`theme = "light"` or a `[theme.colors]` table) overrides any slot.
 
 use ratatui::style::Color;
 
@@ -31,12 +32,22 @@ pub struct Theme {
     pub warning: Color,
     /// The error color.
     pub error: Color,
+    /// The success color.
+    pub success: Color,
     /// The dim text color.
     pub dim: Color,
+    /// Secondary body text, brighter than `dim` and quieter than `foreground`.
+    pub muted: Color,
     /// The inline code color.
     pub code: Color,
     /// The syntax keyword color.
     pub keyword: Color,
+    /// Elevated bar and panel background (header, overlay chrome).
+    pub surface: Color,
+    /// Higher-contrast surface for chips, the prompt bar and inputs.
+    pub surface_alt: Color,
+    /// Hairline borders and rails.
+    pub border: Color,
 }
 
 impl Theme {
@@ -45,18 +56,23 @@ impl Theme {
     pub fn dark() -> Self {
         Self {
             name: "dark".to_string(),
-            background: Color::Reset,
-            foreground: Color::White,
-            assistant: Color::White,
-            user: Color::Green,
-            system: Color::Yellow,
-            tool: Color::Magenta,
-            accent: Color::Cyan,
-            warning: Color::Yellow,
-            error: Color::Red,
-            dim: Color::DarkGray,
-            code: Color::Yellow,
-            keyword: Color::Magenta,
+            background: Color::Rgb(11, 15, 25),
+            foreground: Color::Rgb(203, 213, 225),
+            assistant: Color::Rgb(203, 213, 225),
+            user: Color::Rgb(129, 140, 248),
+            system: Color::Rgb(251, 191, 36),
+            tool: Color::Rgb(196, 181, 253),
+            accent: Color::Rgb(125, 211, 252),
+            warning: Color::Rgb(251, 191, 36),
+            error: Color::Rgb(251, 113, 133),
+            success: Color::Rgb(52, 211, 153),
+            dim: Color::Rgb(100, 116, 139),
+            muted: Color::Rgb(148, 163, 184),
+            code: Color::Rgb(110, 231, 183),
+            keyword: Color::Rgb(196, 181, 253),
+            surface: Color::Rgb(17, 24, 39),
+            surface_alt: Color::Rgb(30, 41, 59),
+            border: Color::Rgb(71, 85, 105),
         }
     }
 
@@ -65,18 +81,23 @@ impl Theme {
     pub fn light() -> Self {
         Self {
             name: "light".to_string(),
-            background: Color::White,
-            foreground: Color::Black,
-            assistant: Color::Black,
-            user: Color::Green,
-            system: Color::Yellow,
-            tool: Color::Magenta,
-            accent: Color::Blue,
-            warning: Color::Red,
-            error: Color::Red,
-            dim: Color::Gray,
-            code: Color::DarkGray,
-            keyword: Color::Blue,
+            background: Color::Rgb(250, 251, 253),
+            foreground: Color::Rgb(30, 41, 59),
+            assistant: Color::Rgb(30, 41, 59),
+            user: Color::Rgb(79, 70, 229),
+            system: Color::Rgb(180, 83, 9),
+            tool: Color::Rgb(124, 58, 237),
+            accent: Color::Rgb(2, 132, 199),
+            warning: Color::Rgb(180, 83, 9),
+            error: Color::Rgb(220, 38, 38),
+            success: Color::Rgb(5, 150, 105),
+            dim: Color::Rgb(100, 116, 139),
+            muted: Color::Rgb(71, 85, 105),
+            code: Color::Rgb(15, 118, 110),
+            keyword: Color::Rgb(124, 58, 237),
+            surface: Color::Rgb(241, 245, 249),
+            surface_alt: Color::Rgb(226, 232, 240),
+            border: Color::Rgb(180, 193, 210),
         }
     }
 
@@ -144,9 +165,14 @@ struct ThemeColors {
     accent: Option<String>,
     warning: Option<String>,
     error: Option<String>,
+    success: Option<String>,
     dim: Option<String>,
+    muted: Option<String>,
     code: Option<String>,
     keyword: Option<String>,
+    surface: Option<String>,
+    surface_alt: Option<String>,
+    border: Option<String>,
 }
 
 impl ThemeFile {
@@ -164,9 +190,14 @@ impl ThemeFile {
             theme.accent = parse(&c.accent, theme.accent);
             theme.warning = parse(&c.warning, theme.warning);
             theme.error = parse(&c.error, theme.error);
+            theme.success = parse(&c.success, theme.success);
             theme.dim = parse(&c.dim, theme.dim);
+            theme.muted = parse(&c.muted, theme.muted);
             theme.code = parse(&c.code, theme.code);
             theme.keyword = parse(&c.keyword, theme.keyword);
+            theme.surface = parse(&c.surface, theme.surface);
+            theme.surface_alt = parse(&c.surface_alt, theme.surface_alt);
+            theme.border = parse(&c.border, theme.border);
         }
         theme
     }
@@ -213,7 +244,7 @@ mod tests {
     #[test]
     fn dark_is_default_palette() {
         let t = Theme::dark();
-        assert_eq!(t.assistant, Color::White);
+        assert_eq!(t.assistant, Color::Rgb(203, 213, 225));
         assert_eq!(t.name, "dark");
     }
 
@@ -221,12 +252,24 @@ mod tests {
     fn assistant_prose_uses_terminal_text_not_accent() {
         let d = Theme::dark();
         let l = Theme::light();
-        assert_eq!(d.assistant, Color::White);
+        assert_eq!(d.assistant, Color::Rgb(203, 213, 225));
         assert_eq!(d.assistant, d.foreground);
-        assert_eq!(l.assistant, Color::Black);
+        assert_eq!(l.assistant, Color::Rgb(30, 41, 59));
         assert_eq!(l.assistant, l.foreground);
         assert_ne!(d.assistant, d.accent);
         assert_ne!(l.assistant, l.accent);
+    }
+
+    #[test]
+    fn semantic_slots_are_all_distinct_per_preset() {
+        for t in [Theme::dark(), Theme::light()] {
+            assert_ne!(t.surface, t.background, "surface must lift off the bg");
+            assert_ne!(t.surface_alt, t.surface, "alt surface is a step up");
+            assert_ne!(t.border, t.surface_alt, "border must separate");
+            assert_ne!(t.muted, t.dim, "muted gives a second text tier");
+            assert_ne!(t.success, t.error);
+            assert_ne!(t.success, t.accent);
+        }
     }
 
     #[test]

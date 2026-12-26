@@ -937,7 +937,6 @@ mod tests {
     #[test]
     fn paragraph_text_uses_the_assistant_colour() {
         let t = theme();
-        assert_eq!(t.assistant, ratatui::style::Color::White);
         let out = render("hello world", 40, &t);
         assert_eq!(out[0].spans[0].style.fg, Some(t.assistant));
     }

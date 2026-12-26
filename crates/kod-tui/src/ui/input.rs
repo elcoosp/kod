@@ -12,9 +12,9 @@ use crate::app::{InputMode, KodApp};
 use crate::theme::Theme;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Paragraph, Widget};
+use ratatui::widgets::{Block, BorderType, Borders, Paragraph, Widget};
 
 /// Widget for user input, always docked at the bottom of the screen
 pub struct InputWidget;
@@ -29,21 +29,28 @@ impl InputWidget {
     /// Render the input area.
     pub fn render(&self, app: &KodApp, area: Rect, buf: &mut Buffer) {
         let theme = app.theme();
-        let (title, border) = match app.input_mode() {
-            InputMode::Normal => (" Normal · i to type ", Color::Blue),
-            InputMode::Insert if app.is_multiline_input() => {
-                (" Input · Enter sends · Ctrl+J newline ", theme.accent)
-            }
-            InputMode::Insert => (" Input ", Color::Green),
+        let (title, hint, focused) = match app.input_mode() {
+            InputMode::Normal => (" normal ", "i to type · / commands · ? help", false),
+            InputMode::Insert if app.is_multiline_input() => (
+                " insert · multi-line ",
+                "Enter sends · Ctrl+J newline · Esc done",
+                true,
+            ),
+            InputMode::Insert => (" insert ", "Enter sends · Ctrl+J newline · Esc done", true),
         };
+        let border = if focused { theme.accent } else { theme.border };
+        let title_style = Style::default().fg(border).add_modifier(Modifier::BOLD);
+        let hint_style = Style::default().fg(theme.dim);
 
         let block = Block::default()
             .borders(Borders::ALL)
+            .border_type(BorderType::Rounded)
             .border_style(Style::default().fg(border))
-            .title(Span::styled(
-                title,
-                Style::default().fg(border).add_modifier(Modifier::BOLD),
-            ));
+            .title_top(Line::from(vec![
+                Span::styled("›", title_style),
+                Span::styled(title.to_string(), title_style),
+            ]))
+            .title_top(Line::from(Span::styled(format!(" {hint} "), hint_style)).right_aligned());
         let inner = block.inner(area);
         block.render(area, buf);
         if inner.width == 0 || inner.height == 0 {
@@ -60,7 +67,7 @@ impl InputWidget {
                 "Press i to type · / for commands · ? help · q to quit"
             };
             let mut spans = vec![Span::styled(
-                "❯ ",
+                "› ",
                 Style::default()
                     .fg(theme.accent)
                     .add_modifier(Modifier::BOLD),
@@ -69,7 +76,7 @@ impl InputWidget {
                 spans.push(Span::styled(
                     "▌",
                     Style::default()
-                        .fg(Color::White)
+                        .fg(theme.accent)
                         .add_modifier(Modifier::BOLD),
                 ));
             }
@@ -91,7 +98,7 @@ impl InputWidget {
             };
             for row in view.rows.iter().skip(start).take(vis_h.max(1)) {
                 let prompt = if row.logical == 0 && row.first {
-                    "❯ "
+                    "› "
                 } else if row.first {
                     "… "
                 } else {
@@ -176,7 +183,7 @@ fn styled_row(
             out.push(Span::styled(
                 "▌",
                 Style::default()
-                    .fg(Color::White)
+                    .fg(theme.accent)
                     .add_modifier(Modifier::BOLD),
             ));
             // A cursor exactly on a chip edge belongs to the cursor.

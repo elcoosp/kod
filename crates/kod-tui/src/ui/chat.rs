@@ -56,7 +56,7 @@ impl ChatWidget {
     /// mid-word exactly like before. Tab characters wrap as spaces.
     /// Pre-wrapped rows are all ≤ width, so Ratatui's `WordWrapper`
     /// passes them through unchanged — measurement and paint agree.
-    fn wrap_text(s: &str, width: usize) -> Vec<String> {
+    pub(crate) fn wrap_text(s: &str, width: usize) -> Vec<String> {
         let width = width.max(1);
         let mut rows: Vec<String> = Vec::new();
         for raw in s.split('\n') {
@@ -121,10 +121,9 @@ impl ChatWidget {
     /// Plain text — no markdown parsing. Long rows reflow mid-word exactly
     /// like `Paragraph` with `Wrap { trim: false }` so scroll math stays exact.
     ///
-    /// `duration` is the finished turn's friendly wall-clock (`4.2s`),
-    /// rendered as a dim `took 4.2s` row *below* the bubble. `None` while
-    /// the reply is still streaming (there is no final figure yet) and on
-    /// any reply that never got stamped.
+    /// The reply is a conversation-spine block: a `◆ kod` header whose
+    /// body runs down a dim left rail, with the finished turn's wall-clock
+    /// right-aligned on the header as `took 4.2s`.
     fn assistant_block(
         content: &str,
         width: usize,
@@ -133,83 +132,45 @@ impl ChatWidget {
         duration: Option<String>,
     ) -> Vec<Line<'static>> {
         let theme = app.theme();
-        let frame = Style::default().fg(theme.accent);
-        let title_style = Style::default()
+        let rail = Style::default().fg(theme.border);
+        let glyph_style = Style::default()
             .fg(theme.accent)
             .add_modifier(Modifier::BOLD);
-        let inner = width.saturating_sub(4).max(1); // "│ " + content + " │"
+        let label_style = Style::default()
+            .fg(theme.accent)
+            .add_modifier(Modifier::BOLD);
+        let caption_style = Style::default()
+            .fg(theme.dim)
+            .add_modifier(Modifier::ITALIC);
+        let narrow = width < 20;
+        let inner = width.saturating_sub(2).max(1); // rail + space
 
-        // Dim, italic, indented to the text column: a timing caption, not
-        // part of the reply. Kept *outside* the bordered block so the
-        // frame still reads as the reply's edge.
-        let duration_row = || {
-            duration.as_ref().map(|label| {
-                Line::from(vec![
-                    Span::raw("  "),
-                    Span::styled(
-                        format!("took {label}"),
-                        Style::default()
-                            .fg(theme.dim)
-                            .add_modifier(Modifier::ITALIC),
-                    ),
-                ])
-            })
-        };
-
-        // Markdown rendering (D6.5). Headers, code fences, lists,
-        // blockquotes, inline code, bold, and italic get their own
-        // styling; paragraphs are reflowed to the inner width. The
-        // renderer owns the wrapping, so no per-line `reflow_line`
-        // call is needed — the markdown module is the single place
-        // that decides where a line breaks.
-        //
-        // Cached: the widget re-renders every visible message on every
-        // frame, so an uncached parse here is O(messages × parse_cost)
-        // per keystroke. The key is (content, inner width, theme), so a
-        // theme switch or a sidebar toggle gets a fresh render.
+        // Markdown rendering is cached per (content, inner width, theme).
         let cached = app.render_cache().get_or_render(content, inner, theme);
-        // `assistant_block` returns `Vec<Line>`, not a slice; the
-        // cache gives us a shared `Arc<Vec<Line>>` to build the framed
-        // output from without copying the underlying spans.
         let body: Vec<Line<'static>> = (*cached).clone();
 
-        if width < 20 {
-            let mut lines = vec![Line::from(vec![Span::styled("ai ", title_style)])];
-            for row in body {
-                let mut spans = vec![Span::raw("  ")];
-                spans.extend(row.spans);
-                lines.push(Line::from(spans));
+        let mut header = vec![
+            Span::styled("◆ ", glyph_style),
+            Span::styled("kod", label_style),
+        ];
+        if let Some(label) = duration.as_ref() {
+            let caption = format!("took {label}");
+            let left_w = 5usize; // "◆ kod"
+            let right_w = Span::raw(caption.as_str()).width();
+            if left_w + 1 + right_w <= width {
+                header.push(Span::raw(" ".repeat(width - left_w - right_w)));
+                header.push(Span::styled(caption, caption_style));
             }
-            if let Some(row) = duration_row() {
-                lines.push(row);
-            }
-            return lines;
         }
-        let mut lines = Vec::new();
-        // Top edge with embedded title: ╭─ ai ───…───╮
-        let dashes = width.saturating_sub(7);
-        lines.push(Line::from(vec![
-            Span::styled("╭─", frame),
-            Span::styled(" ai ", title_style),
-            Span::styled("─".repeat(dashes) + "╮", frame),
-        ]));
+        let mut lines = vec![Line::from(header)];
         for row in body {
-            let pad = inner.saturating_sub(row.width());
-            let mut spans = vec![Span::styled("│ ", frame)];
+            let mut spans = if narrow {
+                vec![Span::raw("  ")]
+            } else {
+                vec![Span::styled("│", rail), Span::raw(" ")]
+            };
             spans.extend(row.spans);
-            spans.push(Span::raw(" ".repeat(pad)));
-            spans.push(Span::styled(" │", frame));
             lines.push(Line::from(spans));
-        }
-        lines.push(Line::from(vec![Span::styled(
-            format!("╰{}╯", "─".repeat(width.saturating_sub(2))),
-            frame,
-        )]));
-        // The timing caption closes the block: under the frame, never
-        // inside it, so it belongs to the reply without being part of
-        // the quoted content.
-        if let Some(row) = duration_row() {
-            lines.push(row);
         }
         lines
     }
@@ -334,77 +295,12 @@ impl ChatWidget {
     fn message_lines<'a>(app: &KodApp, message: &'a Message, width: usize) -> Vec<Line<'a>> {
         let theme = app.theme();
         let assistant_style = Style::default().fg(theme.assistant);
-        // Tool calls keep their own treatment: a `⚙ header` line plus dim
         // body lines. Content arrives as `[header] summary` from the
         // completion handler — brackets are decorative, strip one layer.
         // Long bodies collapse to a preview unless expanded (`o` on the
         // newest tool row, or click-free keyboard toggle).
         if let MessageRole::Tool = message.role {
-            let mut parts = message.content.splitn(2, '\n');
-            let first = parts.next().unwrap_or("").trim();
-            let header = first
-                .strip_prefix('[')
-                .and_then(|s| s.strip_suffix(']'))
-                .unwrap_or(first);
-            let rest_raw = parts.next().unwrap_or("");
-            let rest = crate::app::KodApp::trim_blank_lines(rest_raw);
-            let is_error = rest.trim_start().starts_with("Error:");
-            let icon = if is_error { "✗ " } else { "⚙ " };
-            let tool_style = if is_error {
-                Style::default()
-                    .fg(theme.error)
-                    .add_modifier(Modifier::BOLD)
-            } else {
-                Style::default().fg(theme.tool).add_modifier(Modifier::BOLD)
-            };
-            let body_style = if is_error {
-                Style::default().fg(theme.error)
-            } else {
-                Style::default().fg(Color::Gray)
-            };
-            let mut lines = vec![Line::from(vec![
-                Span::styled(icon, tool_style),
-                Span::styled(header.to_string(), tool_style),
-            ])];
-            if !rest.is_empty() || !rest_raw.is_empty() {
-                // `write_file` / `patch_file` / `git_diff` bodies carry a
-                // unified diff after a one-line lead (path or scope). Those
-                // rows get `+`/`-`/`@@` colours and code tokens; everything
-                // else wraps as plain text. Error bodies are red text.
-                let inner = width.saturating_sub(4).max(1);
-                let rows: Vec<Line<'static>> = if is_error {
-                    Self::wrap_text(&rest, inner)
-                        .into_iter()
-                        .map(|r| Line::from(Span::styled(r, body_style)))
-                        .collect()
-                } else {
-                    Self::body_rows(&rest, inner, body_style, theme)
-                };
-                let total = rows.len();
-                let expanded = app.is_tool_expanded(&message.id);
-                let shown = if expanded {
-                    total
-                } else {
-                    total.min(TOOL_DISPLAY_LINES)
-                };
-                for row in rows.into_iter().take(shown) {
-                    let mut spans = vec![Span::raw("    ")];
-                    spans.extend(row.spans);
-                    lines.push(Line::from(spans));
-                }
-                if total > shown {
-                    lines.push(Line::from(vec![
-                        Span::raw("    "),
-                        Span::styled(
-                            format!("… +{} more lines (o expands)", total - shown),
-                            Style::default()
-                                .fg(theme.warning)
-                                .add_modifier(Modifier::ITALIC),
-                        ),
-                    ]));
-                }
-            }
-            return Self::apply_search(app, lines);
+            return Self::apply_search(app, super::activity::tool_lines(app, message, width));
         }
 
         if let MessageRole::Assistant = message.role {
@@ -420,37 +316,67 @@ impl ChatWidget {
             return Self::apply_search(app, lines);
         }
 
-        let (prefix, style) = match message.role {
-            MessageRole::User => ("you", Style::default().fg(theme.user)),
-            MessageRole::System => ("sys", Style::default().fg(theme.system)),
-            MessageRole::Agent(_) => ("agent", Style::default().fg(Color::Blue)),
-            MessageRole::Assistant | MessageRole::Tool => ("ai", assistant_style),
-        };
-
-        let mut lines = vec![Line::from(vec![Span::styled(
-            prefix.to_string(),
-            style.add_modifier(Modifier::BOLD),
-        )])];
-        // `/diff` output is a system message with a prose lead and a patch;
-        // it gets the same diff colouring as a tool row.
-        for row in Self::body_rows(
-            &message.content,
-            width.saturating_sub(2).max(1),
-            style,
-            theme,
-        ) {
-            let mut spans = vec![Span::raw("  ")];
-            spans.extend(row.spans);
-            lines.push(Line::from(spans));
+        let body_inner = width.saturating_sub(2).max(1);
+        match message.role {
+            MessageRole::User => {
+                let label_style = Style::default().fg(theme.user).add_modifier(Modifier::BOLD);
+                let rail = Style::default().fg(theme.user);
+                let mut lines = vec![Line::from(vec![
+                    Span::styled("▌ ", label_style),
+                    Span::styled("you", label_style),
+                ])];
+                for row in Self::wrap_text(&message.content, body_inner) {
+                    lines.push(Line::from(vec![
+                        Span::styled("▌ ", rail),
+                        Span::styled(row, Style::default().fg(theme.foreground)),
+                    ]));
+                }
+                Self::apply_search(app, lines)
+            }
+            MessageRole::System | MessageRole::Agent(_) => {
+                let (glyph, label, role_style, body_style) = match message.role {
+                    MessageRole::System => (
+                        "○",
+                        "sys",
+                        Style::default().fg(theme.system),
+                        Style::default().fg(theme.muted),
+                    ),
+                    _ => (
+                        "◇",
+                        "agent",
+                        Style::default().fg(theme.accent),
+                        Style::default().fg(theme.foreground),
+                    ),
+                };
+                let role_style = role_style.add_modifier(Modifier::BOLD);
+                let rail = Style::default().fg(theme.border);
+                let mut lines = vec![Line::from(vec![
+                    Span::styled(format!("{glyph} "), role_style),
+                    Span::styled(label, role_style),
+                ])];
+                // `/diff` output is a system message with a prose lead and a
+                // patch; it gets the same diff colouring as a tool row.
+                for row in Self::body_rows(&message.content, body_inner, body_style, theme) {
+                    let mut spans = vec![Span::styled("│ ", rail)];
+                    spans.extend(row.spans);
+                    lines.push(Line::from(spans));
+                }
+                Self::apply_search(app, lines)
+            }
+            MessageRole::Assistant | MessageRole::Tool => Vec::new(),
         }
-        Self::apply_search(app, lines)
     }
 
     /// Rows for a body that may hold a unified diff: the diff's rows get
     /// `+`/`-`/`@@` colours and code tokens, everything else wraps in
     /// `base`. Every row is at most `width` so the measuring `Paragraph`
     /// never re-wraps it.
-    fn body_rows(body: &str, width: usize, base: Style, theme: &Theme) -> Vec<Line<'static>> {
+    pub(crate) fn body_rows(
+        body: &str,
+        width: usize,
+        base: Style,
+        theme: &Theme,
+    ) -> Vec<Line<'static>> {
         if let Some(d) = highlight::DiffBody::parse(body) {
             let mut rows: Vec<Line<'static>> = Vec::new();
             for l in &d.lead {
@@ -801,7 +727,7 @@ impl ChatWidget {
                     out.push(Line::from(vec![Span::styled(
                         format!("⋯ {hidden_tools_total} tool output(s) hidden — t to show"),
                         Style::default()
-                            .fg(theme.dim)
+                            .fg(theme.muted)
                             .add_modifier(Modifier::ITALIC),
                     )]));
                 }
@@ -856,7 +782,7 @@ impl ChatWidget {
                 lines.push(Line::from(vec![Span::styled(
                     format!("⋯ {hidden_tools_total} tool output(s) hidden — t to show"),
                     Style::default()
-                        .fg(theme.dim)
+                        .fg(theme.muted)
                         .add_modifier(Modifier::ITALIC),
                 )]));
             }
@@ -870,10 +796,32 @@ impl ChatWidget {
                 ));
             }
             if lines.is_empty() {
-                lines.push(Line::from(vec![Span::styled(
-                    "No messages yet — type below and press Enter. /help lists commands.",
-                    Style::default().fg(Color::DarkGray),
-                )]));
+                let accent = Style::default()
+                    .fg(theme.accent)
+                    .add_modifier(Modifier::BOLD);
+                let muted = Style::default().fg(theme.muted);
+                let dim = Style::default().fg(theme.dim);
+                lines.extend([
+                    Line::from(vec![
+                        Span::styled("◆ ", accent),
+                        Span::styled("kod", accent),
+                        Span::styled("  terminal coding agent", dim),
+                    ]),
+                    Line::from(""),
+                    Line::from(vec![Span::styled(
+                        "  No messages yet — type a prompt below.",
+                        Style::default().fg(theme.foreground),
+                    )]),
+                    Line::from(vec![
+                        Span::styled("  Try ", muted),
+                        Span::styled("/help", accent),
+                        Span::styled(" for commands, ", muted),
+                        Span::styled("/model", accent),
+                        Span::styled(" to pick a model, ", muted),
+                        Span::styled("/swarm", accent),
+                        Span::styled(" to spin up agents.", muted),
+                    ]),
+                ]);
             }
             // Convert any borrowed-line lifetime to 'static so both
             // branches agree on the outer type.
@@ -1088,24 +1036,22 @@ mod coverage_chat_widget {
     }
 
     #[test]
-    fn render_assistant_message_includes_the_ai_frame() {
+    fn render_assistant_message_has_the_spine_header() {
         let mut app = KodApp::new();
         push_message(&mut app, MessageRole::Assistant, "the reply");
         let text = render(&app, 80, 20);
-        assert!(text.contains("ai"), "ai title: {text}");
-        // The rounded border chars prove the assistant block, not
-        // the plain-text path, rendered.
-        assert!(text.contains("╭") || text.contains("─"), "frame: {text}");
+        assert!(text.contains("◆ kod"), "spine header: {text}");
+        assert!(text.contains("│ the reply"), "body on the rail: {text}");
     }
 
     #[test]
     fn render_assistant_message_on_a_narrow_viewport_falls_back_to_plain() {
-        // width < 20 skips the frame and emits "ai " as a plain
-        // prefix. This is the "no room for a border" branch.
+        // width < 20 drops the rail glyphs and keeps the bare header.
         let mut app = KodApp::new();
         push_message(&mut app, MessageRole::Assistant, "hi");
         let text = render(&app, 12, 20);
-        assert!(text.contains("ai"), "plain fallback title: {text}");
+        assert!(text.contains("◆"), "plain fallback header: {text}");
+        assert!(text.contains("hi"), "body stays visible: {text}");
     }
 
     // ---- render: tool rows ---------------------------------------------
@@ -1121,7 +1067,7 @@ mod coverage_chat_widget {
         let text = render(&app, 100, 40);
         assert!(text.contains("execute_command"), "header: {text}");
         assert!(text.contains("line one"), "body: {text}");
-        assert!(text.contains("⚙"), "tool icon: {text}");
+        assert!(text.contains("✓"), "done glyph: {text}");
     }
 
     #[test]
@@ -1136,17 +1082,33 @@ mod coverage_chat_widget {
         assert!(text.contains("✗"), "error icon: {text}");
     }
 
-    fn row_spans<'t>(lines: &[Line<'t>], needle: &str) -> Vec<Span<'t>> {
+    fn span_style(lines: &[Line<'_>], needle: &str) -> Style {
         lines
             .iter()
+            .flat_map(|l| l.spans.iter())
+            .find(|s| s.content.contains(needle))
+            .unwrap_or_else(|| panic!("no span containing {needle:?}"))
+            .style
+    }
+
+    /// Styles of the body spans (after the rail prefix) on the row whose
+    /// concatenated text contains `needle`.
+    fn row_body_styles(lines: &[Line<'_>], needle: &str) -> Vec<Style> {
+        let line = lines
+            .iter()
             .find(|l| {
-                let t: String = l.spans.iter().map(|s| s.content.as_ref()).collect();
-                t.contains(needle)
+                l.spans
+                    .iter()
+                    .map(|s| s.content.as_ref())
+                    .collect::<String>()
+                    .contains(needle)
             })
-            .map_or_else(
-                || panic!("no row containing {needle:?}"),
-                |l| l.spans.clone(),
-            )
+            .unwrap_or_else(|| panic!("no row containing {needle:?}"));
+        line.spans
+            .iter()
+            .filter(|s| !matches!(s.content.as_ref(), "│" | "│ " | "   "))
+            .map(|s| s.style)
+            .collect()
     }
 
     #[test]
@@ -1162,19 +1124,12 @@ mod coverage_chat_widget {
         assert!(app.toggle_tool_expanded(&id));
         let msg = app.messages().last().unwrap();
         let lines = ChatWidget::message_lines(&app, msg, 100);
-        let lead = row_spans(&lines, "src/main.rs:");
-        assert_eq!(lead[0].style.fg, None);
-        assert_eq!(lead[1].style.fg, Some(Color::Gray));
-        let added = row_spans(&lines, "+let b = 2;");
-        assert_eq!(added[1].style.fg, Some(t.user));
-        assert!(
-            added
-                .iter()
-                .any(|s| matches!(s.style.fg, Some(c) if c != t.user))
-        );
-        let removed = row_spans(&lines, "-let c = 3;");
-        assert_eq!(removed[1].style.fg, Some(t.error));
-        assert_ne!(added[1].style.bg, removed[1].style.bg);
+        assert_eq!(row_body_styles(&lines, "src/main.rs:")[0].fg, Some(t.muted));
+        let added = row_body_styles(&lines, "+let b = 2;");
+        assert!(added.iter().any(|st| st.fg == Some(t.user)));
+        let removed = row_body_styles(&lines, "-let c = 3;");
+        assert!(removed.iter().any(|st| st.fg == Some(t.error)));
+        assert_ne!(added[0].bg, removed[0].bg);
     }
 
     #[test]
@@ -1190,9 +1145,21 @@ mod coverage_chat_widget {
         assert!(app.toggle_tool_expanded(&id));
         let msg = app.messages().last().unwrap();
         let lines = ChatWidget::message_lines(&app, msg, 100);
-        assert_eq!(row_spans(&lines, "@@ -1 +1 @@")[1].style.fg, Some(t.accent));
-        assert_eq!(row_spans(&lines, "+new")[1].style.fg, Some(t.user));
-        assert_eq!(row_spans(&lines, "index 1..2")[1].style.fg, Some(t.dim));
+        assert!(
+            row_body_styles(&lines, "@@ -1 +1 @@")
+                .iter()
+                .any(|st| st.fg == Some(t.accent))
+        );
+        assert!(
+            row_body_styles(&lines, "+new")
+                .iter()
+                .any(|st| st.fg == Some(t.user))
+        );
+        assert!(
+            row_body_styles(&lines, "index 1..2")
+                .iter()
+                .any(|st| st.fg == Some(t.dim))
+        );
     }
 
     #[test]
@@ -1206,9 +1173,21 @@ mod coverage_chat_widget {
         let t = app.theme().clone();
         let msg = app.messages().last().unwrap();
         let lines = ChatWidget::message_lines(&app, msg, 100);
-        assert_eq!(row_spans(&lines, "Most recent")[1].style.fg, Some(t.system));
-        assert_eq!(row_spans(&lines, "+new")[1].style.fg, Some(t.user));
-        assert_eq!(row_spans(&lines, "-old")[1].style.fg, Some(t.error));
+        assert!(
+            row_body_styles(&lines, "Most recent")
+                .iter()
+                .any(|st| st.fg == Some(t.muted))
+        );
+        assert!(
+            row_body_styles(&lines, "+new")
+                .iter()
+                .any(|st| st.fg == Some(t.user))
+        );
+        assert!(
+            row_body_styles(&lines, "-old")
+                .iter()
+                .any(|st| st.fg == Some(t.error))
+        );
     }
 
     #[test]
@@ -1221,9 +1200,9 @@ mod coverage_chat_widget {
         );
         let msg = app.messages().last().unwrap();
         let lines = ChatWidget::message_lines(&app, msg, 100);
-        let body = row_spans(&lines, "fn main() {}");
-        assert_eq!(body[1].style.fg, Some(Color::Gray));
-        assert_eq!(body[1].style.bg, None);
+        let body = span_style(&lines, "fn main() {}");
+        assert_eq!(body.fg, Some(app.theme().muted));
+        assert_eq!(body.bg, None);
     }
 
     /// Push an assistant reply carrying a turn duration — what
@@ -1247,29 +1226,27 @@ mod coverage_chat_widget {
     }
 
     #[test]
-    fn stamped_reply_shows_a_took_row_under_the_block() {
+    fn stamped_reply_right_aligns_took_on_the_spine_header() {
         let mut app = KodApp::new();
         push_stamped_reply(&mut app, "the answer", 4200);
         let msg = app.messages().last().unwrap();
         let lines = ChatWidget::message_lines(&app, msg, 60);
 
-        let caption = lines.last().expect("a caption row");
-        // Two-cell indent to the bubble's inner text column (see the
-        // `duration_row` closure in `assistant_block`).
-        assert_eq!(line_text(caption), "  took 4.2s");
-        let style = caption.spans[1].style;
+        let header = &lines[0];
+        let text = line_text(header);
+        assert!(text.starts_with("◆ kod"), "spine header: {text}");
+        assert!(
+            text.ends_with("took 4.2s"),
+            "caption right-aligned on the header row: {text}"
+        );
+        let style = span_style(&lines, "took 4.2s");
         assert_eq!(style.fg, Some(app.theme().dim));
         assert!(
             style.add_modifier.contains(Modifier::ITALIC),
             "caption is dim + italic"
         );
-
-        // Directly under the bubble's closing border, never inside it.
-        let border = line_text(&lines[lines.len() - 2]);
-        assert!(
-            border.starts_with('╰'),
-            "caption must sit below the frame: {border}"
-        );
+        // The reply body runs down the spine rail below the header.
+        assert!(line_text(&lines[1]).starts_with('│'));
 
         // And the whole thing survives the widget's render path.
         push_message(&mut app, MessageRole::User, "next");
@@ -1283,20 +1260,20 @@ mod coverage_chat_widget {
         let msg = app.messages().last().unwrap();
         let lines = ChatWidget::message_lines(&app, msg, 60);
         assert!(lines.iter().all(|l| !line_text(l).contains("took ")));
-        // Still a full block: the last row is the closing border.
-        assert!(line_text(lines.last().unwrap()).starts_with('╰'));
+        assert!(line_text(&lines[0]).starts_with("◆ kod"));
+        assert!(line_text(&lines[1]).starts_with('│'));
     }
 
     #[test]
     fn caption_tiers_match_the_header_figure() {
         // The same `format_friendly_duration` the header uses, so the
-        // row under a bubble and `took …` in the header never disagree.
+        // caption and the `took …` header figure never disagree.
         for (ms, want) in [(340, "340ms"), (4200, "4.2s"), (65_000, "1m05s")] {
             let mut app = KodApp::new();
             push_stamped_reply(&mut app, "x", ms);
             let msg = app.messages().last().unwrap();
             let lines = ChatWidget::message_lines(&app, msg, 60);
-            assert_eq!(line_text(lines.last().unwrap()), format!("  took {want}"));
+            assert!(line_text(&lines[0]).contains(&format!("took {want}")));
         }
     }
 

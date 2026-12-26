@@ -9,7 +9,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Clear, Paragraph, Widget, Wrap};
+use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph, Widget, Wrap};
 
 /// Centered help overlay listing keys and slash commands
 pub struct HelpWidget;
@@ -87,7 +87,8 @@ impl HelpWidget {
         ];
         let block = Block::default()
             .borders(Borders::ALL)
-            .border_style(Style::default().fg(theme.accent))
+            .border_type(BorderType::Rounded)
+            .border_style(Style::default().fg(theme.border))
             .title(Span::styled(" help — Esc closes ", title));
         let inner_h = u16::try_from(lines.len())
             .unwrap_or(u16::MAX)

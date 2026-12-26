@@ -1,7 +1,7 @@
 //! Bottom status line — the "what now?" strip.
 //!
 //! Priority order: confirmation prompts > search mode >
-//! offline notice > generation progress > tool activity > key hints.
+//! offline notice > generation progress > key hints.
 //!
 //! Errors are deliberately NOT shown here: they live in the chat
 //! scroll view, never in a strip above the input box.
@@ -24,7 +24,11 @@ impl StatusWidget {
     }
 
     /// Render the status bar.
+    #[allow(clippy::too_many_lines)]
     pub fn render(&self, app: &KodApp, area: Rect, buf: &mut Buffer) {
+        if area.width == 0 || area.height == 0 {
+            return;
+        }
         let theme = app.theme();
         let dim = Style::default().fg(theme.dim);
 
@@ -40,12 +44,21 @@ impl StatusWidget {
                 }
             };
             Widget::render(
-                Line::from(vec![Span::styled(
-                    format!(" {label}"),
-                    Style::default()
-                        .fg(theme.warning)
-                        .add_modifier(Modifier::BOLD),
-                )]),
+                Line::from(vec![
+                    Span::styled(
+                        " ! ",
+                        Style::default()
+                            .fg(theme.background)
+                            .bg(theme.warning)
+                            .add_modifier(Modifier::BOLD),
+                    ),
+                    Span::styled(
+                        format!(" {label}"),
+                        Style::default()
+                            .fg(theme.warning)
+                            .add_modifier(Modifier::BOLD),
+                    ),
+                ]),
                 area,
                 buf,
             );
@@ -56,10 +69,7 @@ impl StatusWidget {
         // label is built in KodApp::search_status_label, which is
         // non-empty for every state where the search bar should be
         // visible — including "editing, empty query" (`/search` just
-        // opened, user has not typed yet). The previous guard
-        // (`is_searching()`) excluded the editing state, which is why
-        // `/search` with no argument used to render no feedback at
-        // all.
+        // opened, user has not typed yet).
         let search_label = app.search_status_label();
         if !search_label.is_empty() {
             Widget::render(
@@ -102,14 +112,9 @@ impl StatusWidget {
         //    *finished* turn's figure (`took …`), so the two never
         //    duplicate.
         if app.is_generating() {
-            // Delta §11.4: when more than one tool row is in flight, an
-            // aggregate beats repeating the newest tool's brief. When a
-            // single tool is running and its row is visible in the chat,
-            // the row already shows the brief; the strip says "working…"
-            // so the two are not duplicates.
             let running = app.running_tool_count();
             let phase = if running > 1 {
-                format!("⚙ {running} tools running…")
+                format!("● {running} tools running…")
             } else if matches!(app.phase(), crate::app::GenPhase::ExecutingTool(_))
                 && app.show_tools()
             {
@@ -119,12 +124,17 @@ impl StatusWidget {
             };
             let mut spans = vec![
                 Span::styled(
-                    format!("{} ", app.spinner_frame()),
+                    format!(" {} ", app.spinner_frame()),
                     Style::default()
-                        .fg(theme.warning)
+                        .fg(theme.accent)
                         .add_modifier(Modifier::BOLD),
                 ),
-                Span::styled(phase, Style::default().fg(theme.warning)),
+                Span::styled(
+                    phase,
+                    Style::default()
+                        .fg(theme.assistant)
+                        .add_modifier(Modifier::BOLD),
+                ),
             ];
             // Live wall-clock of the running turn. Empty when the turn
             // never started the spinner (e.g. a swarm drive that sets

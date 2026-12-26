@@ -429,7 +429,7 @@ fn test_scroll_to_top_reaches_oldest() {
 }
 
 #[test]
-fn test_assistant_message_has_rounded_border() {
+fn test_assistant_message_renders_on_the_conversation_spine() {
     let mut app = KodApp::new();
     push_msg(&mut app, MessageRole::Assistant, "bordered reply");
 
@@ -440,11 +440,11 @@ fn test_assistant_message_has_rounded_border() {
 
     let text = buffer_text(&buffer);
     assert!(text.contains("bordered reply"), "body missing: {text}");
-    assert!(text.contains("╭"), "rounded top-left missing: {text}");
-    assert!(text.contains("╮"), "rounded top-right missing: {text}");
-    assert!(text.contains("╰"), "rounded bottom-left missing: {text}");
-    assert!(text.contains("╯"), "rounded bottom-right missing: {text}");
-    assert!(text.contains("│"), "border sides missing: {text}");
+    assert!(text.contains("◆ kod"), "spine header missing: {text}");
+    assert!(
+        text.contains("│ bordered reply"),
+        "body on the rail: {text}"
+    );
 }
 
 #[test]
@@ -484,8 +484,8 @@ fn test_streaming_and_finished_share_border_frame() {
     let live = buffer_text(&buffer);
     assert!(live.contains("half written"), "live chunk missing: {live}");
     assert!(
-        live.contains("╭"),
-        "live text must already be bordered: {live}"
+        live.contains("◆ kod"),
+        "live text must already carry the spine header: {live}"
     );
 
     app.finish_response("");
@@ -496,7 +496,10 @@ fn test_streaming_and_finished_share_border_frame() {
         done.contains("half written"),
         "finished body missing: {done}"
     );
-    assert!(done.contains("╭"), "finished text keeps the border: {done}");
+    assert!(
+        done.contains("◆ kod"),
+        "finished text keeps the spine header: {done}"
+    );
 }
 
 #[test]
@@ -941,7 +944,7 @@ mod header_and_status {
         let mut app = KodApp::new();
         app.set_goal("fix the failing test");
         let text = render_header(&app, 200);
-        assert!(text.contains("◉"), "goal bullet, got: {text}");
+        assert!(text.contains("●"), "goal bullet, got: {text}");
         assert!(
             text.contains("fix the failing test"),
             "goal text, got: {text}"
@@ -955,7 +958,7 @@ mod header_and_status {
         let long = "x".repeat(80);
         app.set_goal(&long);
         let text = render_header(&app, 300);
-        assert!(text.contains("◉"), "goal bullet present, got: {text}");
+        assert!(text.contains("●"), "goal bullet present, got: {text}");
         assert!(
             text.contains("…"),
             "long goal must be truncated with …, got: {text}"
