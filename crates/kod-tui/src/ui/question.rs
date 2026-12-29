@@ -5,12 +5,12 @@
 //! Backspace edits, Esc cancels.
 
 use crate::app::KodApp;
-use tuvix::{Block, Borders, Clear, Paragraph, Wrap};
 use tuvix::buffer::Buffer;
 use tuvix::geometry::Rect;
 use tuvix::style::{Modifier, Style};
 use tuvix::text::{Line, Span};
 use tuvix::widget::Widget;
+use tuvix::{Block, Borders, Clear, Paragraph, Wrap};
 
 /// The question-prompt widget.
 pub struct QuestionWidget;
@@ -38,7 +38,10 @@ impl QuestionWidget {
             Style::default(),
         )])];
         if let Some(hint) = &q.placeholder {
-            lines.push(Line::from_spans(vec![Span::styled(format!("hint: {hint}"), dim)]));
+            lines.push(Line::from_spans(vec![Span::styled(
+                format!("hint: {hint}"),
+                dim,
+            )]));
         }
         lines.push(Line::from(""));
         lines.push(Line::from_spans(vec![

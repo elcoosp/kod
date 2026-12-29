@@ -5,12 +5,12 @@
 //! defaults and the command list mirrors `SLASH_COMMANDS`.
 
 use crate::app::KodApp;
-use tuvix::{Block, Borders, Clear, Paragraph, Wrap};
 use tuvix::buffer::Buffer;
 use tuvix::geometry::Rect;
 use tuvix::style::{Modifier, Style};
 use tuvix::text::{Line, Span};
 use tuvix::widget::Widget;
+use tuvix::{Block, Borders, Clear, Paragraph, Wrap};
 
 /// Centered help overlay listing keys and slash commands
 pub struct HelpWidget;

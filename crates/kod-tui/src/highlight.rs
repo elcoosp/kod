@@ -10,17 +10,29 @@
 //! `Result`.
 
 use crate::theme::Theme;
-use tuvix::style::{Color, Modifier, Style};
-use tuvix::text::Span;
 use std::sync::OnceLock;
 use syntect::easy::HighlightLines;
 use syntect::highlighting::{FontStyle, Style as SyntectStyle, Theme as SyntectTheme, ThemeSet};
 use syntect::parsing::{SyntaxReference, SyntaxSet};
+use tuvix::style::{Color, Modifier, Style};
+use tuvix::text::Span;
 
 /// Background painted behind code and diff bodies.
-pub const CODE_BG: Color = Color::Rgb { r: 28, g: 30, b: 38 };
-const ADD_BG: Color = Color::Rgb { r: 23, g: 44, b: 31 };
-const DEL_BG: Color = Color::Rgb { r: 54, g: 26, b: 31 };
+pub const CODE_BG: Color = Color::Rgb {
+    r: 28,
+    g: 30,
+    b: 38,
+};
+const ADD_BG: Color = Color::Rgb {
+    r: 23,
+    g: 44,
+    b: 31,
+};
+const DEL_BG: Color = Color::Rgb {
+    r: 54,
+    g: 26,
+    b: 31,
+};
 const SYNTECT_THEME: &str = "base16-eighties.dark";
 const DIFF_FENCES: [&str; 4] = ["diff", "patch", "udiff", "gitdiff"];
 
@@ -298,7 +310,11 @@ fn fence_token(info: &str) -> String {
 }
 fn convert_style(st: SyntectStyle) -> Style {
     let fg = st.foreground;
-    let mut out = Style::default().fg(Color::Rgb { r: fg.r, g: fg.g, b: fg.b });
+    let mut out = Style::default().fg(Color::Rgb {
+        r: fg.r,
+        g: fg.g,
+        b: fg.b,
+    });
     if st.font_style.contains(FontStyle::BOLD) {
         out = out.add_modifier(Modifier::BOLD);
     }

@@ -5,12 +5,12 @@
 //! (inserts the command into the input box); Escape closes.
 
 use crate::app::KodApp;
-use tuvix::{Block, Borders, Clear, List, ListItem, ListState};
 use tuvix::buffer::Buffer;
 use tuvix::geometry::Rect;
 use tuvix::style::{Modifier, Style};
 use tuvix::text::{Line, Span};
 use tuvix::widget::{RenderWidget, Widget};
+use tuvix::{Block, Borders, Clear, List, ListItem, ListState};
 
 /// The command palette widget.
 pub struct PaletteWidget;

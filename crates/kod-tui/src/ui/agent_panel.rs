@@ -75,7 +75,10 @@ impl AgentPanelWidget {
                 ]));
 
                 let sub = truncate(&view.subtask, area.width.saturating_sub(4) as usize);
-                lines.push(Line::from_spans(vec![Span::raw("  "), Span::styled(sub, dim)]));
+                lines.push(Line::from_spans(vec![
+                    Span::raw("  "),
+                    Span::styled(sub, dim),
+                ]));
 
                 if let Some(m) = &view.model {
                     lines.push(Line::from_spans(vec![
@@ -173,10 +176,7 @@ mod coverage_agent_panel {
         let area = tuvix::geometry::Rect::new(0, 0, w, h);
         let mut buf = Buffer::empty(area);
         AgentPanelWidget::new().render(app, area, &mut buf);
-        buf.content
-            .iter()
-            .map(|c| c.symbol.to_string())
-            .collect()
+        buf.content.iter().map(|c| c.symbol.to_string()).collect()
     }
 
     // ---- truncate ------------------------------------------------------

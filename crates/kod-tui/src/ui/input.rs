@@ -10,11 +10,11 @@
 
 use crate::app::{InputMode, KodApp};
 use crate::theme::Theme;
-use tuvix::{Block, BorderType, Borders, Paragraph};
 use tuvix::buffer::Buffer;
 use tuvix::geometry::Rect;
 use tuvix::style::{Color, Modifier, Style};
 use tuvix::text::{Line, Span};
+use tuvix::{Block, BorderType, Borders, Paragraph};
 
 /// Widget for user input, always docked at the bottom of the screen
 pub struct InputWidget;

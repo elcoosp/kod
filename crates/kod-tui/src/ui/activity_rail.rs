@@ -104,7 +104,9 @@ pub fn render_activity_group(
     }
     if !label_text.is_empty() {
         let label_style = if active_step.status == ActivityStatus::Failed {
-            Style::default().fg(theme.error).add_modifier(Modifier::BOLD)
+            Style::default()
+                .fg(theme.error)
+                .add_modifier(Modifier::BOLD)
         } else if active_step.status == ActivityStatus::Running {
             Style::default().fg(theme.foreground)
         } else {
@@ -121,7 +123,9 @@ pub fn render_activity_group(
     if failed_n > 0 {
         header_spans.push(Span::styled(
             format!(" ✗{failed_n}"),
-            Style::default().fg(theme.error).add_modifier(Modifier::BOLD),
+            Style::default()
+                .fg(theme.error)
+                .add_modifier(Modifier::BOLD),
         ));
     }
     if running_n > 0 {
@@ -132,7 +136,9 @@ pub fn render_activity_group(
     }
     let chevron = if group.expanded { " ⌃" } else { " ⌄" };
     let chevron_style = if group.expanded {
-        Style::default().fg(theme.accent).add_modifier(Modifier::BOLD)
+        Style::default()
+            .fg(theme.accent)
+            .add_modifier(Modifier::BOLD)
     } else {
         Style::default().fg(theme.dim).add_modifier(Modifier::BOLD)
     };
@@ -222,10 +228,7 @@ pub fn render_activity_group(
             let body_lines = ChatWidget::render_step_body(&step.output, inner_w, body_style, theme);
             let body_spine = if is_last { "      " } else { "  │   " };
             for bl in body_lines.into_iter().take(12) {
-                let mut bspans = vec![Span::styled(
-                    body_spine,
-                    Style::default().fg(theme.border),
-                )];
+                let mut bspans = vec![Span::styled(body_spine, Style::default().fg(theme.border))];
                 bspans.extend(bl.spans);
                 lines.push(Line::from_spans(bspans));
             }
@@ -234,7 +237,10 @@ pub fn render_activity_group(
     // Dim footer: step count, total time, and any failure/running counts.
     let mut footer = format!("{total} steps");
     if total_dur > 0 {
-        footer.push_str(&format!(" · {}", kod_core::engine::format_duration_ms(total_dur)));
+        footer.push_str(&format!(
+            " · {}",
+            kod_core::engine::format_duration_ms(total_dur)
+        ));
     }
     if failed_n > 0 {
         footer.push_str(&format!(" · {failed_n} failed"));
@@ -336,10 +342,7 @@ pub fn pill_regions(
 fn pill_short_label(badge: &StepBadge) -> String {
     let label = badge.label.as_str();
     let head_source = label.strip_prefix("Failed: ").unwrap_or(label);
-    let head = head_source
-        .split([':', ' '])
-        .next()
-        .unwrap_or(head_source);
+    let head = head_source.split([':', ' ']).next().unwrap_or(head_source);
     let short = match head.to_ascii_lowercase().as_str() {
         "thinking..." | "thinking" => "think",
         "vitest" => "vitest",
@@ -469,11 +472,14 @@ fn build_pills(
         } else if is_active {
             (theme.background, theme.accent)
         } else {
-            (badge.color, if local_i % 2 == 0 {
-                theme.pill_bg
-            } else {
-                theme.pill_bg_alt
-            })
+            (
+                badge.color,
+                if local_i % 2 == 0 {
+                    theme.pill_bg
+                } else {
+                    theme.pill_bg_alt
+                },
+            )
         };
         pills.push(Pill {
             text: texts[idx].clone(),
@@ -581,7 +587,11 @@ mod tests {
     #[test]
     fn collapsed_rail_renders_single_line_with_overflow_and_pills() {
         let theme = Theme::violet_obsidian();
-        let mut group = TurnActivityGroup::new(sample_step("0", ActivityKind::Thinking, ActivityStatus::Completed));
+        let mut group = TurnActivityGroup::new(sample_step(
+            "0",
+            ActivityKind::Thinking,
+            ActivityStatus::Completed,
+        ));
         for i in 1..=7 {
             group.steps.push(sample_step(
                 &format!("c{i}"),
@@ -592,7 +602,11 @@ mod tests {
                 ActivityStatus::Completed,
             ));
         }
-        group.steps.push(sample_step("t-last", ActivityKind::Thinking, ActivityStatus::Running));
+        group.steps.push(sample_step(
+            "t-last",
+            ActivityKind::Thinking,
+            ActivityStatus::Running,
+        ));
 
         let lines = render_activity_group(&group, 100, &theme, true);
         assert_eq!(lines.len(), 1);
@@ -621,7 +635,12 @@ mod tests {
         assert!(lines.len() >= 3);
         let joined: String = lines
             .iter()
-            .map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect::<String>())
+            .map(|l| {
+                l.spans
+                    .iter()
+                    .map(|s| s.content.as_ref())
+                    .collect::<String>()
+            })
             .collect::<Vec<_>>()
             .join("\n");
         assert!(joined.contains("⌃"));
@@ -648,7 +667,12 @@ mod tests {
         let lines = render_activity_group(&group, 100, &theme, true);
         let joined: String = lines
             .iter()
-            .map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect::<String>())
+            .map(|l| {
+                l.spans
+                    .iter()
+                    .map(|s| s.content.as_ref())
+                    .collect::<String>()
+            })
             .collect::<Vec<_>>()
             .join("\n");
         assert!(joined.contains("✗1"));
@@ -660,7 +684,11 @@ mod tests {
     #[test]
     fn header_never_wraps_at_narrow_width() {
         let theme = Theme::violet_obsidian();
-        let mut group = TurnActivityGroup::new(sample_step("0", ActivityKind::Thinking, ActivityStatus::Completed));
+        let mut group = TurnActivityGroup::new(sample_step(
+            "0",
+            ActivityKind::Thinking,
+            ActivityStatus::Completed,
+        ));
         for i in 1..=7 {
             group.steps.push(sample_step(
                 &format!("c{i}"),
@@ -671,7 +699,11 @@ mod tests {
                 ActivityStatus::Completed,
             ));
         }
-        group.steps.push(sample_step("t-last", ActivityKind::Thinking, ActivityStatus::Running));
+        group.steps.push(sample_step(
+            "t-last",
+            ActivityKind::Thinking,
+            ActivityStatus::Running,
+        ));
 
         // At width 40 the pill window shrinks until the header fits.
         let lines = render_activity_group(&group, 40, &theme, true);
@@ -688,7 +720,11 @@ mod tests {
 
     #[test]
     fn pill_regions_nerd_match_the_painted_header_with_overflow() {
-        let mut group = TurnActivityGroup::new(sample_step("0", ActivityKind::Thinking, ActivityStatus::Completed));
+        let mut group = TurnActivityGroup::new(sample_step(
+            "0",
+            ActivityKind::Thinking,
+            ActivityStatus::Completed,
+        ));
         for i in 1..=7 {
             group.steps.push(sample_step(
                 &format!("c{i}"),
@@ -699,7 +735,11 @@ mod tests {
                 ActivityStatus::Completed,
             ));
         }
-        group.steps.push(sample_step("t-last", ActivityKind::Thinking, ActivityStatus::Running));
+        group.steps.push(sample_step(
+            "t-last",
+            ActivityKind::Thinking,
+            ActivityStatus::Running,
+        ));
 
         // 9 steps, 5 visible: overflow pill "+4" (cap + 2 cells) after
         // the leading space, then 4 "◆ vitest" pills (cap + 8 cells
@@ -753,10 +793,7 @@ mod tests {
 
     #[test]
     fn pill_short_labels_come_from_badge_labels() {
-        assert_eq!(
-            pill_short_label(&thinking_badge()),
-            "think".to_string()
-        );
+        assert_eq!(pill_short_label(&thinking_badge()), "think".to_string());
         assert_eq!(
             pill_short_label(&classify_tool("execute_command", "vitest run", false)),
             "vitest".to_string()

@@ -24,8 +24,8 @@ use std::time::{Duration, Instant};
 
 use kod_tui::app::{KodApp, Message};
 use kod_tui::ui::chat_fingerprint::{
-    OVERLAY_APPROVAL, OVERLAY_COMPLETIONS, OVERLAY_HELP, OVERLAY_PALETTE,
-    OVERLAY_QUESTION, chat_fingerprint,
+    OVERLAY_APPROVAL, OVERLAY_COMPLETIONS, OVERLAY_HELP, OVERLAY_PALETTE, OVERLAY_QUESTION,
+    chat_fingerprint,
 };
 use kod_tui::ui::{ChatWidget, HeaderWidget, InputWidget, PaletteWidget, StatusWidget};
 use kod_types::{MessageId, MessageMetadata, MessageRole};
@@ -63,7 +63,10 @@ fn build_transcript(n: usize) -> KodApp {
         if i % 2 == 0 {
             app.add_message(msg(
                 MessageRole::User,
-                format!("Turn {}: please refactor the handler to return early on error", i / 2),
+                format!(
+                    "Turn {}: please refactor the handler to return early on error",
+                    i / 2
+                ),
             ));
         } else {
             app.add_message(msg(MessageRole::Assistant, assistant_body(i)));
@@ -157,12 +160,7 @@ fn render_frame(
                     .min(size.height.saturating_sub(3))
                     .max(1);
                 let w = 64u16.min(size.width);
-                let area = Rect::new(
-                    size.x + size.width.saturating_sub(w) / 2,
-                    size.y + 2,
-                    w,
-                    h,
-                );
+                let area = Rect::new(size.x + size.width.saturating_sub(w) / 2, size.y + 2, w, h);
                 PaletteWidget::new().render(app, area, f.buffer);
             }
         })
@@ -254,9 +252,26 @@ fn main() {
     app.begin_generation();
     app.record_thinking_step();
     let tools = [
-        "vitest", "eslint", "go", "cargo", "read_file", "write_file", "vitest", "eslint",
-        "go", "cargo", "read_file", "write_file", "vitest", "eslint", "go", "cargo",
-        "read_file", "write_file", "vitest", "eslint",
+        "vitest",
+        "eslint",
+        "go",
+        "cargo",
+        "read_file",
+        "write_file",
+        "vitest",
+        "eslint",
+        "go",
+        "cargo",
+        "read_file",
+        "write_file",
+        "vitest",
+        "eslint",
+        "go",
+        "cargo",
+        "read_file",
+        "write_file",
+        "vitest",
+        "eslint",
     ];
     for (i, tool) in tools.iter().enumerate() {
         app.start_activity_tool(&format!("call-{i}"), tool);
@@ -322,10 +337,7 @@ fn main() {
     let mut terminal = new_terminal();
     let mut last_fp = None;
     let _ = render_frame(&mut terminal, &app, &mut last_fp);
-    app.add_message(msg(
-        MessageRole::Assistant,
-        assistant_body(999),
-    ));
+    app.add_message(msg(MessageRole::Assistant, assistant_body(999)));
     let (t, b) = render_frame(&mut terminal, &app, &mut last_fp);
     line(&format!(
         "full_scroll_frame_500msg: time={} changed_cells={}",

@@ -5,12 +5,12 @@
 //! on the app decides the exact list so Tab-cycling and the popup agree.
 
 use crate::app::{CompletionKind, KodApp};
-use tuvix::{Block, Borders, Clear, List, ListItem, ListState};
 use tuvix::buffer::Buffer;
 use tuvix::geometry::Rect;
 use tuvix::style::{Modifier, Style};
 use tuvix::text::{Line, Span};
 use tuvix::widget::{RenderWidget, Widget};
+use tuvix::{Block, Borders, Clear, List, ListItem, ListState};
 
 /// Popup widget showing available completions above the input
 pub struct CompletionsWidget;

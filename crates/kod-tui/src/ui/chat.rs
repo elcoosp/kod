@@ -477,7 +477,10 @@ impl ChatWidget {
         }
         let mut s = format!("{n} tool call{}", if n == 1 { "" } else { "s" });
         if total > 0 {
-            s.push_str(&format!(" · {}", kod_core::engine::format_duration_ms(total)));
+            s.push_str(&format!(
+                " · {}",
+                kod_core::engine::format_duration_ms(total)
+            ));
         }
         if failed > 0 {
             s.push_str(&format!(" · {failed} failed"));
@@ -498,7 +501,8 @@ impl ChatWidget {
         // newest tool row, or click-free keyboard toggle).
         if let MessageRole::Tool = message.role {
             if let Some(group) = app.activity_group(&message.id) {
-                let mut rows = crate::ui::activity_rail::render_activity_group(group, width, theme, true);
+                let mut rows =
+                    crate::ui::activity_rail::render_activity_group(group, width, theme, true);
                 rows.push(Line::default());
                 return Self::apply_search(app, rows);
             }
@@ -625,7 +629,12 @@ impl ChatWidget {
     /// `+`/`-`/`@@` colours and code tokens, everything else wraps in
     /// `base`. Every row is at most `width` so the measuring `Paragraph`
     /// never re-wraps it.
-    pub(crate) fn render_step_body(body: &str, width: usize, base: Style, theme: &Theme) -> Vec<Line> {
+    pub(crate) fn render_step_body(
+        body: &str,
+        width: usize,
+        base: Style,
+        theme: &Theme,
+    ) -> Vec<Line> {
         Self::body_rows(body, width, base, theme)
     }
 
@@ -671,11 +680,7 @@ impl ChatWidget {
     /// content. `Cow::Borrowed` becomes `String` (one bounded copy);
     /// `Cow::Owned` moves in place. Called once per (message, width,
     /// content) — never per frame.
-    fn message_lines_owned(
-        app: &KodApp,
-        m: &Message,
-        width: usize,
-    ) -> std::sync::Arc<Vec<Line>> {
+    fn message_lines_owned(app: &KodApp, m: &Message, width: usize) -> std::sync::Arc<Vec<Line>> {
         let raw = Self::message_lines(app, m, width);
         let owned: Vec<Line> = raw
             .into_iter()
@@ -736,11 +741,7 @@ impl ChatWidget {
     /// PERF-01 s2a: return the materialized lines for `m` from the
     /// cache, materializing + caching on miss. Warm frame = one
     /// `Arc::clone` — no markdown parse.
-    fn message_lines_cached(
-        app: &KodApp,
-        m: &Message,
-        width: usize,
-    ) -> std::sync::Arc<Vec<Line>> {
+    fn message_lines_cached(app: &KodApp, m: &Message, width: usize) -> std::sync::Arc<Vec<Line>> {
         let content_hash = crate::render_cache::hash_content(&m.content);
         let width_u16 = u16::try_from(width.min(u16::MAX as usize)).unwrap_or(u16::MAX);
         if let Some((_, _, lines)) =
@@ -867,10 +868,8 @@ impl ChatWidget {
                     app,
                     None,
                 );
-                let rows = paragraph_line_count(
-                    &block,
-                    u16::try_from(narrow_width).unwrap_or(u16::MAX),
-                );
+                let rows =
+                    paragraph_line_count(&block, u16::try_from(narrow_width).unwrap_or(u16::MAX));
                 probe_rows += rows;
                 probe_rendered = true;
             }
@@ -921,10 +920,7 @@ impl ChatWidget {
                     app,
                     None,
                 );
-                rows += paragraph_line_count(
-                    &block,
-                    u16::try_from(text_width).unwrap_or(u16::MAX),
-                );
+                rows += paragraph_line_count(&block, u16::try_from(text_width).unwrap_or(u16::MAX));
                 rendered = true;
             }
             if !rendered && rows == 0 { 1 } else { rows }
@@ -994,8 +990,7 @@ impl ChatWidget {
         // header is the first cached line of a tool message's group).
         let mut rail_spots: Vec<(usize, &TurnActivityGroup)> = Vec::new();
 
-        let (paint_lines, paint_scroll): (Vec<Line>, u16) = if let Some((fv, lv)) = window
-        {
+        let (paint_lines, paint_scroll): (Vec<Line>, u16) = if let Some((fv, lv)) = window {
             let window_start_row = cumulative[fv].1;
             let mut out: Vec<Line> = Vec::new();
             // Bug-hunt: out[0] must correspond to virtual row
@@ -1162,7 +1157,10 @@ impl ChatWidget {
 
         let paragraph = Paragraph::new(Text::from(paint_lines))
             .wrap(Wrap { trim: false })
-            .scroll(ScrollState { x: 0, y: paint_scroll });
+            .scroll(ScrollState {
+                x: 0,
+                y: paint_scroll,
+            });
         paragraph.render(text_area, buf);
         crate::render_cache::with_cache(super::super::render_cache::RenderCache::end_frame);
 
@@ -1231,10 +1229,7 @@ mod coverage_chat_widget {
     use kod_types::{MessageId, MessageMetadata, MessageRole};
 
     fn buffer_text(buf: &Buffer) -> String {
-        buf.content
-            .iter()
-            .map(|c| c.symbol.to_string())
-            .collect()
+        buf.content.iter().map(|c| c.symbol.to_string()).collect()
     }
 
     fn push_message(app: &mut KodApp, role: MessageRole, content: &str) {
@@ -1841,7 +1836,10 @@ mod coverage_chat_widget {
         let hit = hits.hit_test(Position::new(2, 0));
         assert_eq!(hit.map(|h| h.id), Some(HitRegion::ActivityPill(0)));
         assert_eq!(hits.hit_test(Position::new(0, 0)), None);
-        assert_eq!(hits.hit_test(Position::new(4, 0)).map(|h| h.id), Some(HitRegion::ActivityPill(0)));
+        assert_eq!(
+            hits.hit_test(Position::new(4, 0)).map(|h| h.id),
+            Some(HitRegion::ActivityPill(0))
+        );
         assert_eq!(hits.hit_test(Position::new(20, 0)), None);
     }
 
@@ -1870,10 +1868,7 @@ mod coverage_chat_widget {
     #[test]
     fn activity_rev_summary_rejects_non_tokens() {
         assert_eq!(ChatWidget::activity_rev_summary("[activity]"), None);
-        assert_eq!(
-            ChatWidget::activity_rev_summary("plain tool output"),
-            None
-        );
+        assert_eq!(ChatWidget::activity_rev_summary("plain tool output"), None);
         assert_eq!(ChatWidget::activity_rev_summary(""), None);
     }
 

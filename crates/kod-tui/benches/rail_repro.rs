@@ -34,6 +34,7 @@ use std::rc::Rc;
 use kod_tui::app::{InputMode, KodApp, Message};
 use kod_tui::ui::{ChatWidget, HeaderWidget, InputWidget, PaletteWidget, StatusWidget};
 use kod_types::{MessageId, MessageMetadata, MessageRole};
+use tuvix::CrosstermBackend;
 use tuvix::backend::{Backend, TestBackend};
 use tuvix::buffer::{Buffer, Cell};
 use tuvix::cancellation::CancellationToken;
@@ -41,7 +42,6 @@ use tuvix::geometry::{Rect, Size};
 use tuvix::layout::{Constraint, Layout};
 use tuvix::style::Color;
 use tuvix::terminal::{Frame, Terminal};
-use tuvix::CrosstermBackend;
 
 const OUT_DIR: &str = "/tmp/rail_repro";
 const TALL_H: u16 = 200;
@@ -91,12 +91,7 @@ fn paint(f: &mut Frame<'_>, app: &KodApp) {
             .min(size.height.saturating_sub(3))
             .max(1);
         let w = 64u16.min(size.width);
-        let area = Rect::new(
-            size.x + size.width.saturating_sub(w) / 2,
-            size.y + 2,
-            w,
-            h,
-        );
+        let area = Rect::new(size.x + size.width.saturating_sub(w) / 2, size.y + 2, w, h);
         PaletteWidget::new().render(app, area, f.buffer);
     }
 }
@@ -188,7 +183,11 @@ fn compare(name: &str, dom: &Buffer, fresh: &Buffer, cfg: Cfg, status_y: usize) 
                     debugged = true;
                 }
                 if shown < 25 {
-                    println!("  ghost y={y} x={x}: DOM {} | FRESH {}", cell_desc(a), cell_desc(b));
+                    println!(
+                        "  ghost y={y} x={x}: DOM {} | FRESH {}",
+                        cell_desc(a),
+                        cell_desc(b)
+                    );
                     shown += 1;
                 }
             }
@@ -214,7 +213,10 @@ fn compare(name: &str, dom: &Buffer, fresh: &Buffer, cfg: Cfg, status_y: usize) 
     }
     for y in 0..h {
         if row_counts[y] > 0 {
-            println!("  row y={y}: {} cells x={}..{}", row_counts[y], row_min[y], row_max[y]);
+            println!(
+                "  row y={y}: {} cells x={}..{}",
+                row_counts[y], row_min[y], row_max[y]
+            );
         }
     }
     diffs
@@ -261,8 +263,15 @@ fn check_frame(
             let cell = &dom.content[y * w + (w - 1)];
             matches!(cell.symbol.as_str(), "│" | "▌" | "▲" | "▼")
         });
-    let text_w = if has_scrollbar { w.saturating_sub(1) } else { w };
-    let tall_cfg = Cfg { w: text_w as u16, h: TALL_H };
+    let text_w = if has_scrollbar {
+        w.saturating_sub(1)
+    } else {
+        w
+    };
+    let tall_cfg = Cfg {
+        w: text_w as u16,
+        h: TALL_H,
+    };
     let tall = fresh_buffer(app, tall_cfg);
     let tall_w = text_w;
     let tall_input_h = app.input_height_rows(text_w as u16) as usize;
@@ -337,7 +346,9 @@ fn check_frame(
         }
         if !found {
             scroll_mismatch = short_content.len();
-            println!("  SCROLL-MISMATCH: short content rows not found as a contiguous run in the tall render");
+            println!(
+                "  SCROLL-MISMATCH: short content rows not found as a contiguous run in the tall render"
+            );
             std::fs::write(
                 format!("{OUT_DIR}/{name}-short-rows.txt"),
                 short_content.join("\n"),
@@ -426,9 +437,17 @@ fn pill_bg_byte_check(dom: &Buffer, cfg: Cfg) {
     println!(
         "CROSSTERM BYTES: {} bytes; pill_bg #1E2030 {} ({}x); pill_bg_alt #262A3D {} ({}x)",
         bytes.len(),
-        if s.contains(pill_bg) { "EMITTED" } else { "MISSING" },
+        if s.contains(pill_bg) {
+            "EMITTED"
+        } else {
+            "MISSING"
+        },
         s.matches(pill_bg).count(),
-        if s.contains(pill_bg_alt) { "EMITTED" } else { "MISSING" },
+        if s.contains(pill_bg_alt) {
+            "EMITTED"
+        } else {
+            "MISSING"
+        },
         s.matches(pill_bg_alt).count(),
     );
 }
@@ -445,7 +464,13 @@ fn finish_tool(app: &mut KodApp, call: &str, output: &str, dur: u64) {
 
 /// The round-1 sequence (one 6-step rail + streaming prose), kept as a
 /// regression: it was CLEAN after the tuvix fixes and must stay clean.
-fn seq_round1(app: &mut KodApp, terminal: &mut BenchTerminal, cfg: Cfg, report: &mut Report, tag: &str) {
+fn seq_round1(
+    app: &mut KodApp,
+    terminal: &mut BenchTerminal,
+    cfg: Cfg,
+    report: &mut Report,
+    tag: &str,
+) {
     app.add_message(msg(MessageRole::User, DEMO_PROMPT.to_string()));
     check_frame(&format!("{tag}-f0-user"), terminal, app, cfg, report);
 
@@ -465,7 +490,13 @@ fn seq_round1(app: &mut KodApp, terminal: &mut BenchTerminal, cfg: Cfg, report: 
         app.start_activity_tool(&format!("call-{i}"), tool);
         app.update_activity_tool_args(&format!("call-{i}"), args);
     }
-    check_frame(&format!("{tag}-f2-tools-running"), terminal, app, cfg, report);
+    check_frame(
+        &format!("{tag}-f2-tools-running"),
+        terminal,
+        app,
+        cfg,
+        report,
+    );
 
     for (i, dur) in [(0, 15u64), (1, 24), (2, 12), (3, 33)] {
         finish_tool(app, &format!("call-{i}"), "ok", dur);
@@ -492,8 +523,16 @@ fn seq_round1(app: &mut KodApp, terminal: &mut BenchTerminal, cfg: Cfg, report: 
 /// Round-2 sequence A: restored history — group-less Tool messages
 /// carrying raw rev tokens, interleaved with System/User/Assistant
 /// messages, exactly as `load_session` restores them today.
-fn seq_restore(app: &mut KodApp, terminal: &mut BenchTerminal, cfg: Cfg, report: &mut Report, tag: &str) {
-    app.push_system_message("Connected · model google-ai-mode-chat · 84 skill(s) · type /help for commands");
+fn seq_restore(
+    app: &mut KodApp,
+    terminal: &mut BenchTerminal,
+    cfg: Cfg,
+    report: &mut Report,
+    tag: &str,
+) {
+    app.push_system_message(
+        "Connected · model google-ai-mode-chat · 84 skill(s) · type /help for commands",
+    );
     // Simulated earlier turns, as saved by the old `save_session`:
     // Tool messages whose only content is the rev token (no group).
     for token in [
@@ -515,7 +554,13 @@ fn seq_restore(app: &mut KodApp, terminal: &mut BenchTerminal, cfg: Cfg, report:
     app.scroll_up(6);
     check_frame(&format!("{tag}-r1-scrolled-up"), terminal, app, cfg, report);
     app.scroll_to_bottom();
-    check_frame(&format!("{tag}-r2-scrolled-down"), terminal, app, cfg, report);
+    check_frame(
+        &format!("{tag}-r2-scrolled-down"),
+        terminal,
+        app,
+        cfg,
+        report,
+    );
 }
 
 /// Text of the input box only (last `input_height_rows` frame rows),
@@ -533,7 +578,13 @@ fn input_box_text(dom: &Buffer, cfg: Cfg, app: &KodApp) -> String {
 
 /// Round-2 sequence B: the input box — typed prompt (3 visual rows at
 /// 120 cols), then cleared after send (hint). The 01b/07 ghosts.
-fn seq_input(app: &mut KodApp, terminal: &mut BenchTerminal, cfg: Cfg, report: &mut Report, tag: &str) {
+fn seq_input(
+    app: &mut KodApp,
+    terminal: &mut BenchTerminal,
+    cfg: Cfg,
+    report: &mut Report,
+    tag: &str,
+) {
     app.add_message(msg(MessageRole::User, DEMO_PROMPT.to_string()));
     app.set_input(DEMO_PROMPT.to_string());
     check_frame(&format!("{tag}-i0-input-typed"), terminal, app, cfg, report);
@@ -550,7 +601,13 @@ fn seq_input(app: &mut KodApp, terminal: &mut BenchTerminal, cfg: Cfg, report: &
     }
     content_failures(&format!("{tag}-i0-input-typed"), report, &failures);
     app.clear_input();
-    check_frame(&format!("{tag}-i1-input-cleared"), terminal, app, cfg, report);
+    check_frame(
+        &format!("{tag}-i1-input-cleared"),
+        terminal,
+        app,
+        cfg,
+        report,
+    );
     let dom = terminal.backend().buffer().clone();
     let text = input_box_text(&dom, cfg, app);
     let mut failures = Vec::new();
@@ -568,7 +625,13 @@ fn seq_input(app: &mut KodApp, terminal: &mut BenchTerminal, cfg: Cfg, report: &
 /// occupies. `seq_input` jumps empty -> full in one frame and never
 /// exercises those intermediate wraps. Here we type the prompt and
 /// render at every 16 chars AND at every input-height change.
-fn seq_type(app: &mut KodApp, terminal: &mut BenchTerminal, cfg: Cfg, report: &mut Report, tag: &str) {
+fn seq_type(
+    app: &mut KodApp,
+    terminal: &mut BenchTerminal,
+    cfg: Cfg,
+    report: &mut Report,
+    tag: &str,
+) {
     app.add_message(msg(MessageRole::User, DEMO_PROMPT.to_string()));
     app.set_input_mode(InputMode::Insert);
     let total = DEMO_PROMPT.chars().count();
@@ -596,7 +659,13 @@ fn seq_type(app: &mut KodApp, terminal: &mut BenchTerminal, cfg: Cfg, report: &m
 
 /// Input-box assertions: exactly one cursor block, and the prompt
 /// fragment at most once (a stale intermediate wrap duplicates it).
-fn assert_input_clean(terminal: &BenchTerminal, app: &KodApp, cfg: Cfg, name: &str, report: &mut Report) {
+fn assert_input_clean(
+    terminal: &BenchTerminal,
+    app: &KodApp,
+    cfg: Cfg,
+    name: &str,
+    report: &mut Report,
+) {
     let dom = terminal.backend().buffer().clone();
     let text = input_box_text(&dom, cfg, app);
     let mut failures = Vec::new();
@@ -614,7 +683,13 @@ fn assert_input_clean(terminal: &BenchTerminal, app: &KodApp, cfg: Cfg, name: &s
 /// single-step rails interleaved (each prose flush closes the rail, so
 /// the next tool opens a new one), then `o` expands the newest rail
 /// with a long file-content output body.
-fn seq_multi_rail(app: &mut KodApp, terminal: &mut BenchTerminal, cfg: Cfg, report: &mut Report, tag: &str) {
+fn seq_multi_rail(
+    app: &mut KodApp,
+    terminal: &mut BenchTerminal,
+    cfg: Cfg,
+    report: &mut Report,
+    tag: &str,
+) {
     app.add_message(msg(MessageRole::User, DEMO_PROMPT.to_string()));
     app.begin_generation();
 
@@ -655,7 +730,13 @@ fn seq_multi_rail(app: &mut KodApp, terminal: &mut BenchTerminal, cfg: Cfg, repo
     app.start_activity_tool("call-utils", "read_file");
     app.update_activity_tool_args("call-utils", "utils.py");
     finish_tool(app, "call-utils", "ok", 23);
-    check_frame(&format!("{tag}-m2-rails-calc-utils"), terminal, app, cfg, report);
+    check_frame(
+        &format!("{tag}-m2-rails-calc-utils"),
+        terminal,
+        app,
+        cfg,
+        report,
+    );
 
     // Final read with a LONG output body, then `o` expands its rail.
     app.close_active_activity_group();
@@ -663,22 +744,40 @@ fn seq_multi_rail(app: &mut KodApp, terminal: &mut BenchTerminal, cfg: Cfg, repo
     app.start_activity_tool("call-test", "read_file");
     app.update_activity_tool_args("call-test", "test_calculator.py");
     finish_tool(app, "call-test", TEST_FILE_BODY, 29);
-    check_frame(&format!("{tag}-m3-rail-test-collapsed"), terminal, app, cfg, report);
+    check_frame(
+        &format!("{tag}-m3-rail-test-collapsed"),
+        terminal,
+        app,
+        cfg,
+        report,
+    );
     app.toggle_newest_activity_group();
-    check_frame(&format!("{tag}-m4-rail-test-expanded"), terminal, app, cfg, report);
+    check_frame(
+        &format!("{tag}-m4-rail-test-expanded"),
+        terminal,
+        app,
+        cfg,
+        report,
+    );
     // The expanded trace must list each step exactly once as a trace
     // row (the collapsed header also shows the active label, so the
     // label itself legitimately appears twice in the frame).
     let dom = terminal.backend().buffer().clone();
     let text = dump_text(&dom, cfg.w as usize, cfg.h as usize);
     let mut failures = Vec::new();
-    for label in ["Reading test_calculator.py", "Reading utils.py", "Reading calculator.py"] {
+    for label in [
+        "Reading test_calculator.py",
+        "Reading utils.py",
+        "Reading calculator.py",
+    ] {
         let trace_rows = text
             .lines()
             .filter(|row| (row.contains("├─") || row.contains("└─")) && row.contains(label))
             .count();
         if trace_rows > 1 {
-            failures.push(format!("expanded step {label:?} has {trace_rows} trace rows"));
+            failures.push(format!(
+                "expanded step {label:?} has {trace_rows} trace rows"
+            ));
         }
     }
     // A trace row must never share its row with assistant prose.
@@ -696,7 +795,13 @@ fn seq_multi_rail(app: &mut KodApp, terminal: &mut BenchTerminal, cfg: Cfg, repo
     app.start_response_stream();
     app.add_response_chunk(PROSE_3);
     app.complete_response();
-    check_frame(&format!("{tag}-m5-final-answer"), terminal, app, cfg, report);
+    check_frame(
+        &format!("{tag}-m5-final-answer"),
+        terminal,
+        app,
+        cfg,
+        report,
+    );
 }
 
 /// Round-2 sequence E: long history + 9-step expanded rail, scrolled
@@ -705,11 +810,20 @@ fn seq_multi_rail(app: &mut KodApp, terminal: &mut BenchTerminal, cfg: Cfg, repo
 /// (164-message) transcript; the expanded trace + long file-content
 /// output body sat mid-viewport while scrolled. `seq_multi_rail`
 /// covers the same structure at the bottom of a short transcript only.
-fn seq_long(app: &mut KodApp, terminal: &mut BenchTerminal, cfg: Cfg, report: &mut Report, tag: &str) {
+fn seq_long(
+    app: &mut KodApp,
+    terminal: &mut BenchTerminal,
+    cfg: Cfg,
+    report: &mut Report,
+    tag: &str,
+) {
     // ~25 short exchanges: the transcript is far taller than the
     // viewport before the demo turn starts.
     for i in 0..25 {
-        app.add_message(msg(MessageRole::User, format!("Question {i}: what does this do?")));
+        app.add_message(msg(
+            MessageRole::User,
+            format!("Question {i}: what does this do?"),
+        ));
         app.add_message(msg(
             MessageRole::Assistant,
             "It does the thing you asked, briefly.".to_string(),
@@ -740,18 +854,60 @@ fn seq_long(app: &mut KodApp, terminal: &mut BenchTerminal, cfg: Cfg, report: &m
         };
         finish_tool(app, &format!("call-{i}"), output, *dur);
     }
-    check_frame(&format!("{tag}-l0-nine-collapsed"), terminal, app, cfg, report);
+    check_frame(
+        &format!("{tag}-l0-nine-collapsed"),
+        terminal,
+        app,
+        cfg,
+        report,
+    );
     // Expand: trace + long file-content output body, at the bottom.
     app.toggle_newest_activity_group();
-    check_frame(&format!("{tag}-l1-nine-expanded"), terminal, app, cfg, report);
-    assert_trace_clean(terminal, app, cfg, &format!("{tag}-l1-nine-expanded"), report);
+    check_frame(
+        &format!("{tag}-l1-nine-expanded"),
+        terminal,
+        app,
+        cfg,
+        report,
+    );
+    assert_trace_clean(
+        terminal,
+        app,
+        cfg,
+        &format!("{tag}-l1-nine-expanded"),
+        report,
+    );
     // Scroll up so the expanded rail sits mid-viewport, then back.
     app.scroll_up(10);
-    check_frame(&format!("{tag}-l2-nine-scrolled-up"), terminal, app, cfg, report);
-    assert_trace_clean(terminal, app, cfg, &format!("{tag}-l2-nine-scrolled-up"), report);
+    check_frame(
+        &format!("{tag}-l2-nine-scrolled-up"),
+        terminal,
+        app,
+        cfg,
+        report,
+    );
+    assert_trace_clean(
+        terminal,
+        app,
+        cfg,
+        &format!("{tag}-l2-nine-scrolled-up"),
+        report,
+    );
     app.scroll_to_bottom();
-    check_frame(&format!("{tag}-l3-nine-scrolled-down"), terminal, app, cfg, report);
-    assert_trace_clean(terminal, app, cfg, &format!("{tag}-l3-nine-scrolled-down"), report);
+    check_frame(
+        &format!("{tag}-l3-nine-scrolled-down"),
+        terminal,
+        app,
+        cfg,
+        report,
+    );
+    assert_trace_clean(
+        terminal,
+        app,
+        cfg,
+        &format!("{tag}-l3-nine-scrolled-down"),
+        report,
+    );
 }
 
 /// Round-2 sequence G: incremental typing over a LONG restored
@@ -759,10 +915,18 @@ fn seq_long(app: &mut KodApp, terminal: &mut BenchTerminal, cfg: Cfg, report: &m
 /// chat (full paint path, no window); the live ghost appeared while
 /// the chat held 164 restored messages, i.e. the windowed paint path
 /// with the box growing under it.
-fn seq_type_long(app: &mut KodApp, terminal: &mut BenchTerminal, cfg: Cfg, report: &mut Report, tag: &str) {
+fn seq_type_long(
+    app: &mut KodApp,
+    terminal: &mut BenchTerminal,
+    cfg: Cfg,
+    report: &mut Report,
+    tag: &str,
+) {
     // Restored history, as in seq_restore, plus a long tail so the
     // transcript is far taller than the viewport (windowed paint).
-    app.push_system_message("Connected · model google-ai-mode-chat · 84 skill(s) · type /help for commands");
+    app.push_system_message(
+        "Connected · model google-ai-mode-chat · 84 skill(s) · type /help for commands",
+    );
     for token in [
         "[activity:1:false:None]|Completed:Some(139)",
         "[activity:1:false:None]|Completed:Some(119)",
@@ -776,7 +940,10 @@ fn seq_type_long(app: &mut KodApp, terminal: &mut BenchTerminal, cfg: Cfg, repor
     app.push_system_message("Cancelled.");
     app.push_system_message("Restored 164 message(s) · model google-ai-mode-chat · 84 skill(s)");
     for i in 0..20 {
-        app.add_message(msg(MessageRole::User, format!("Question {i}: what does this do?")));
+        app.add_message(msg(
+            MessageRole::User,
+            format!("Question {i}: what does this do?"),
+        ));
         app.add_message(msg(
             MessageRole::Assistant,
             "It does the thing you asked, briefly.".to_string(),
@@ -812,9 +979,18 @@ fn seq_type_long(app: &mut KodApp, terminal: &mut BenchTerminal, cfg: Cfg, repor
 /// its own group (the group is closed after each tool), so the screen
 /// shows nine stacked collapsed headers; `seq_long` instead builds
 /// one 9-step group, whose trace rows render cleanly.
-fn seq_long2(app: &mut KodApp, terminal: &mut BenchTerminal, cfg: Cfg, report: &mut Report, tag: &str) {
+fn seq_long2(
+    app: &mut KodApp,
+    terminal: &mut BenchTerminal,
+    cfg: Cfg,
+    report: &mut Report,
+    tag: &str,
+) {
     for i in 0..25 {
-        app.add_message(msg(MessageRole::User, format!("Question {i}: what does this do?")));
+        app.add_message(msg(
+            MessageRole::User,
+            format!("Question {i}: what does this do?"),
+        ));
         app.add_message(msg(
             MessageRole::Assistant,
             "It does the thing you asked, briefly.".to_string(),
@@ -843,11 +1019,35 @@ fn seq_long2(app: &mut KodApp, terminal: &mut BenchTerminal, cfg: Cfg, report: &
     check_frame(&format!("{tag}-n0-nine-rails"), terminal, app, cfg, report);
     assert_trace_clean(terminal, app, cfg, &format!("{tag}-n0-nine-rails"), report);
     app.scroll_up(10);
-    check_frame(&format!("{tag}-n1-nine-rails-up"), terminal, app, cfg, report);
-    assert_trace_clean(terminal, app, cfg, &format!("{tag}-n1-nine-rails-up"), report);
+    check_frame(
+        &format!("{tag}-n1-nine-rails-up"),
+        terminal,
+        app,
+        cfg,
+        report,
+    );
+    assert_trace_clean(
+        terminal,
+        app,
+        cfg,
+        &format!("{tag}-n1-nine-rails-up"),
+        report,
+    );
     app.scroll_to_bottom();
-    check_frame(&format!("{tag}-n2-nine-rails-down"), terminal, app, cfg, report);
-    assert_trace_clean(terminal, app, cfg, &format!("{tag}-n2-nine-rails-down"), report);
+    check_frame(
+        &format!("{tag}-n2-nine-rails-down"),
+        terminal,
+        app,
+        cfg,
+        report,
+    );
+    assert_trace_clean(
+        terminal,
+        app,
+        cfg,
+        &format!("{tag}-n2-nine-rails-down"),
+        report,
+    );
 }
 
 /// Trace assertions shared by the expanded-rail frames: the 03b
@@ -856,7 +1056,13 @@ fn seq_long2(app: &mut KodApp, terminal: &mut BenchTerminal, cfg: Cfg, report: &
 /// or header row has at most one duration and at most one chevron.
 /// (Counting rows per label is wrong here: the live turn legitimately
 /// has two README / calculator / utils / test steps each.)
-fn assert_trace_clean(terminal: &BenchTerminal, app: &KodApp, cfg: Cfg, name: &str, report: &mut Report) {
+fn assert_trace_clean(
+    terminal: &BenchTerminal,
+    app: &KodApp,
+    cfg: Cfg,
+    name: &str,
+    report: &mut Report,
+) {
     let dom = terminal.backend().buffer().clone();
     let text = dump_text(&dom, cfg.w as usize, cfg.h as usize);
     let mut failures = Vec::new();
@@ -936,42 +1142,90 @@ fn run_at(cfg: Cfg, tag: &str) -> Report {
     {
         let mut app = KodApp::new();
         let mut terminal = new_terminal(cfg);
-        seq_round1(&mut app, &mut terminal, cfg, &mut report, &format!("{tag}1"));
+        seq_round1(
+            &mut app,
+            &mut terminal,
+            cfg,
+            &mut report,
+            &format!("{tag}1"),
+        );
     }
     {
         let mut app = KodApp::new();
         let mut terminal = new_terminal(cfg);
-        seq_restore(&mut app, &mut terminal, cfg, &mut report, &format!("{tag}r"));
+        seq_restore(
+            &mut app,
+            &mut terminal,
+            cfg,
+            &mut report,
+            &format!("{tag}r"),
+        );
     }
     {
         let mut app = KodApp::new();
         let mut terminal = new_terminal(cfg);
-        seq_input(&mut app, &mut terminal, cfg, &mut report, &format!("{tag}i"));
+        seq_input(
+            &mut app,
+            &mut terminal,
+            cfg,
+            &mut report,
+            &format!("{tag}i"),
+        );
     }
     {
         let mut app = KodApp::new();
         let mut terminal = new_terminal(cfg);
-        seq_multi_rail(&mut app, &mut terminal, cfg, &mut report, &format!("{tag}m"));
+        seq_multi_rail(
+            &mut app,
+            &mut terminal,
+            cfg,
+            &mut report,
+            &format!("{tag}m"),
+        );
     }
     {
         let mut app = KodApp::new();
         let mut terminal = new_terminal(cfg);
-        seq_type(&mut app, &mut terminal, cfg, &mut report, &format!("{tag}t"));
+        seq_type(
+            &mut app,
+            &mut terminal,
+            cfg,
+            &mut report,
+            &format!("{tag}t"),
+        );
     }
     {
         let mut app = KodApp::new();
         let mut terminal = new_terminal(cfg);
-        seq_long(&mut app, &mut terminal, cfg, &mut report, &format!("{tag}L"));
+        seq_long(
+            &mut app,
+            &mut terminal,
+            cfg,
+            &mut report,
+            &format!("{tag}L"),
+        );
     }
     {
         let mut app = KodApp::new();
         let mut terminal = new_terminal(cfg);
-        seq_long2(&mut app, &mut terminal, cfg, &mut report, &format!("{tag}N"));
+        seq_long2(
+            &mut app,
+            &mut terminal,
+            cfg,
+            &mut report,
+            &format!("{tag}N"),
+        );
     }
     {
         let mut app = KodApp::new();
         let mut terminal = new_terminal(cfg);
-        seq_type_long(&mut app, &mut terminal, cfg, &mut report, &format!("{tag}U"));
+        seq_type_long(
+            &mut app,
+            &mut terminal,
+            cfg,
+            &mut report,
+            &format!("{tag}U"),
+        );
     }
     {
         let mut terminal = new_terminal(cfg);

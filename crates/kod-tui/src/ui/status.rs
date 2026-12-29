@@ -108,7 +108,8 @@ impl StatusWidget {
             {
                 "working…".to_string()
             } else {
-                app.phase_label().unwrap_or_else(|| "reasoning…".to_string())
+                app.phase_label()
+                    .unwrap_or_else(|| "reasoning…".to_string())
             };
             let mut spans = vec![
                 Span::styled(

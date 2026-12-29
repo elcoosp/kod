@@ -1,6 +1,0 @@
-backend: tuvix 0.15.0  viewport: 144x44
-idle_tick_500msg: mean=178.3 µs p50=107.8 µs p99=723.0 µs changed_cells_per_frame=0
-streaming_1000_chunks: total=3414.0 ms mean=3160.5 µs p50=2176.1 µs p99=12739.6 µs
-tool_rail_20_steps_expanded: mean=86.9 µs p50=84.9 µs p99=104.1 µs changed_cells_per_frame=0
-modal_palette_200msg: mean=976.0 µs p50=843.5 µs p99=4649.2 µs changed_cells_per_frame=0
-full_scroll_frame_500msg: time=3863.4 µs changed_cells=1393

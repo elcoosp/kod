@@ -1,6 +1,5 @@
 //! `LlmProvider` implementation over `adk_model::openai_compatible::OpenAICompatible`.
 
-
 use adk_core::{Content, GenerateContentConfig, Llm, LlmRequest, Part};
 use adk_model::openai_compatible::{OpenAICompatible, OpenAICompatibleConfig};
 use async_trait::async_trait;

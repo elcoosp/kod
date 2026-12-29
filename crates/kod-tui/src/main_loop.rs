@@ -1,28 +1,27 @@
 //! Main TUI loop - coordinates rendering and event handling.
 
-
 use crate::{
     app::{AppMode, ConfirmKind, InputMode, KodApp},
     event::{Event, EventHandler, KeyCode},
     keybindings::{KeyAction, load_bindings},
+    ui::activity_rail::HitRegion,
     ui::{
         AgentPanelWidget, ApprovalWidget, ChatWidget, CompletionsWidget, HeaderWidget, HelpWidget,
         InputWidget, QuestionWidget, StatusWidget,
     },
-    ui::activity_rail::HitRegion,
 };
 use kod_config::{KodConfig, LlmConfig};
 use kod_core::{KodEngine, RouterConfig};
 use kod_error::{KodError, Result};
 use num_traits::ToPrimitive;
+use std::fmt::Write as _;
+use std::sync::Arc;
+use std::time::Duration;
 use tuvix::cancellation::CancellationToken;
 use tuvix::geometry::{Position, Rect};
 use tuvix::hit::HitMap;
 use tuvix::layout::{Constraint, Layout};
 use tuvix::runtime::{DefaultRunner, InputMode as TuvixInputMode};
-use std::fmt::Write as _;
-use std::sync::Arc;
-use std::time::Duration;
 
 /// Main TUI application loop
 pub struct TuiLoop {
@@ -150,11 +149,8 @@ fn layout_areas(size: Rect, app: &KodApp) -> LayoutAreas {
     let (chat, agent_panel) = if *app.mode() == AppMode::AgentPanel {
         // Agent mode: chat takes the left 70%, the agent panel takes
         // the right 30%.
-        let cols = Layout::horizontal([
-            Constraint::Percentage(70),
-            Constraint::Percentage(30),
-        ])
-        .split(chunks[chat_idx]);
+        let cols = Layout::horizontal([Constraint::Percentage(70), Constraint::Percentage(30)])
+            .split(chunks[chat_idx]);
         (cols[0], Some(cols[1]))
     } else {
         (chunks[chat_idx], None)
@@ -174,8 +170,7 @@ fn layout_areas(size: Rect, app: &KodApp) -> LayoutAreas {
 /// one must repaint the chat underneath.
 fn overlay_bits(app: &KodApp) -> u8 {
     use crate::ui::chat_fingerprint::{
-        OVERLAY_APPROVAL, OVERLAY_COMPLETIONS, OVERLAY_HELP, OVERLAY_PALETTE,
-        OVERLAY_QUESTION,
+        OVERLAY_APPROVAL, OVERLAY_COMPLETIONS, OVERLAY_HELP, OVERLAY_PALETTE, OVERLAY_QUESTION,
     };
     let mut bits = 0u8;
     if app.show_help() {
@@ -291,7 +286,6 @@ impl TuiLoop {
     ///
     /// Returns `Err` when the underlying operation fails.
     pub fn open_external_editor(&mut self, initial: &str) -> Result<String> {
-
         // Write the initial buffer to a temp file. The prefix keeps
         // two `kod` processes on the same machine from clobbering
         // each other's scratch, and the suffix gives the editor a
@@ -1116,9 +1110,10 @@ impl TuiLoop {
             // A resize landing between this query and the draw leaves
             // at most one stale chat frame: the next tick's fingerprint
             // carries the new area and repaints.
-            let size = runner.terminal().size().map_err(|e| {
-                KodError::Internal(format!("Failed to query terminal size: {e}"))
-            })?;
+            let size = runner
+                .terminal()
+                .size()
+                .map_err(|e| KodError::Internal(format!("Failed to query terminal size: {e}")))?;
             let areas = layout_areas(Rect::from_size(size), &self.app);
             let fp = crate::ui::chat_fingerprint::chat_fingerprint(
                 &self.app,
@@ -1131,7 +1126,8 @@ impl TuiLoop {
             }
             let token = CancellationToken::new();
             self.render_token = token.clone();
-            let outcome = runner.draw_persistent_cancellable(&token, |f| {
+            let outcome = runner
+                .draw_persistent_cancellable(&token, |f| {
                     let size = f.area();
                     let areas = layout_areas(size, &self.app);
 
@@ -6516,9 +6512,9 @@ impl TuiLoop {
                 self.retry_generation().await?;
             }
             KeyCode::Char('o') => {
-            if self.app.toggle_newest_activity_group() {
-                return Ok(());
-            }
+                if self.app.toggle_newest_activity_group() {
+                    return Ok(());
+                }
                 if self.app.expand_newest_tool() {
                     self.app.push_system_message("Expanded newest tool output.");
                 }
@@ -8758,10 +8754,7 @@ mod tests {
         // row streams live right below it.
         assert_eq!(tui.app().messages().len(), 2);
         assert!(tui.app().messages()[0].content.contains("before text"));
-        assert_eq!(
-            tui.app().messages()[1].role,
-            kod_types::MessageRole::Tool
-        );
+        assert_eq!(tui.app().messages()[1].role, kod_types::MessageRole::Tool);
         let steps = tool_steps(&tui);
         assert_eq!(steps.len(), 1);
         assert_eq!(step_command(&steps[0]), "read_file");
@@ -9093,8 +9086,14 @@ async fn parallel_tool_calls_fill_their_own_rows() {
     let text = rendered_chat(&tui);
     assert!(text.contains("Reading a.rs"), "got: {text}");
     assert!(text.contains("Reading b.rs"), "got: {text}");
-    assert!(text.contains("· 7ms"), "durations land on their own row: {text}");
-    assert!(text.contains("· 5ms"), "durations land on their own row: {text}");
+    assert!(
+        text.contains("· 7ms"),
+        "durations land on their own row: {text}"
+    );
+    assert!(
+        text.contains("· 5ms"),
+        "durations land on their own row: {text}"
+    );
 }
 
 #[tokio::test]

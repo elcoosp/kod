@@ -52,7 +52,10 @@ fn build_transcript(n: usize) -> KodApp {
         if i % 2 == 0 {
             app.add_message(msg(
                 MessageRole::User,
-                format!("Turn {}: please refactor the handler to return early on error", i / 2),
+                format!(
+                    "Turn {}: please refactor the handler to return early on error",
+                    i / 2
+                ),
             ));
         } else {
             app.add_message(msg(MessageRole::Assistant, assistant_body(i)));
@@ -92,12 +95,7 @@ fn draw_frame(terminal: &mut BenchTerminal, app: &KodApp) {
                     .min(size.height.saturating_sub(3))
                     .max(1);
                 let w = 64u16.min(size.width);
-                let area = Rect::new(
-                    size.x + size.width.saturating_sub(w) / 2,
-                    size.y + 2,
-                    w,
-                    h,
-                );
+                let area = Rect::new(size.x + size.width.saturating_sub(w) / 2, size.y + 2, w, h);
                 PaletteWidget::new().render(app, area, f.buffer);
             }
         })

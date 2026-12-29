@@ -69,23 +69,91 @@ impl Theme {
     pub fn violet_obsidian() -> Self {
         Self {
             name: "violet-obsidian".to_string(),
-            background: Color::Rgb { r: 15, g: 17, b: 23 },
-            foreground: Color::Rgb { r: 226, g: 232, b: 240 },
-            assistant: Color::Rgb { r: 226, g: 232, b: 240 },
-            user: Color::Rgb { r: 52, g: 211, b: 153 },
-            system: Color::Rgb { r: 148, g: 163, b: 184 },
-            tool: Color::Rgb { r: 169, g: 156, b: 239 },
-            accent: Color::Rgb { r: 160, g: 143, b: 232 },
-            logo: Color::Rgb { r: 124, g: 58, b: 237 },
-            warning: Color::Rgb { r: 251, g: 191, b: 36 },
-            error: Color::Rgb { r: 248, g: 113, b: 113 },
-            dim: Color::Rgb { r: 122, g: 138, b: 163 },
-            code: Color::Rgb { r: 56, g: 189, b: 248 },
-            keyword: Color::Rgb { r: 196, g: 181, b: 253 },
-            surface_elevated: Color::Rgb { r: 22, g: 25, b: 34 },
-            pill_bg: Color::Rgb { r: 30, g: 32, b: 48 },
-            pill_bg_alt: Color::Rgb { r: 38, g: 42, b: 61 },
-            border: Color::Rgb { r: 51, g: 56, b: 79 },
+            background: Color::Rgb {
+                r: 15,
+                g: 17,
+                b: 23,
+            },
+            foreground: Color::Rgb {
+                r: 226,
+                g: 232,
+                b: 240,
+            },
+            assistant: Color::Rgb {
+                r: 226,
+                g: 232,
+                b: 240,
+            },
+            user: Color::Rgb {
+                r: 52,
+                g: 211,
+                b: 153,
+            },
+            system: Color::Rgb {
+                r: 148,
+                g: 163,
+                b: 184,
+            },
+            tool: Color::Rgb {
+                r: 169,
+                g: 156,
+                b: 239,
+            },
+            accent: Color::Rgb {
+                r: 160,
+                g: 143,
+                b: 232,
+            },
+            logo: Color::Rgb {
+                r: 124,
+                g: 58,
+                b: 237,
+            },
+            warning: Color::Rgb {
+                r: 251,
+                g: 191,
+                b: 36,
+            },
+            error: Color::Rgb {
+                r: 248,
+                g: 113,
+                b: 113,
+            },
+            dim: Color::Rgb {
+                r: 122,
+                g: 138,
+                b: 163,
+            },
+            code: Color::Rgb {
+                r: 56,
+                g: 189,
+                b: 248,
+            },
+            keyword: Color::Rgb {
+                r: 196,
+                g: 181,
+                b: 253,
+            },
+            surface_elevated: Color::Rgb {
+                r: 22,
+                g: 25,
+                b: 34,
+            },
+            pill_bg: Color::Rgb {
+                r: 30,
+                g: 32,
+                b: 48,
+            },
+            pill_bg_alt: Color::Rgb {
+                r: 38,
+                g: 42,
+                b: 61,
+            },
+            border: Color::Rgb {
+                r: 51,
+                g: 56,
+                b: 79,
+            },
         }
     }
 
@@ -102,23 +170,51 @@ impl Theme {
     pub fn light() -> Self {
         Self {
             name: "light".to_string(),
-            background: Color::Rgb { r: 226, g: 232, b: 240 },
+            background: Color::Rgb {
+                r: 226,
+                g: 232,
+                b: 240,
+            },
             foreground: Color::Black,
             assistant: Color::Black,
             user: Color::Green,
             system: Color::Yellow,
             tool: Color::Magenta,
-            accent: Color::Rgb { r: 124, g: 58, b: 237 },
-            logo: Color::Rgb { r: 124, g: 58, b: 237 },
+            accent: Color::Rgb {
+                r: 124,
+                g: 58,
+                b: 237,
+            },
+            logo: Color::Rgb {
+                r: 124,
+                g: 58,
+                b: 237,
+            },
             warning: Color::Red,
             error: Color::Red,
             dim: Color::Gray,
             code: Color::DarkGray,
             keyword: Color::Blue,
-            surface_elevated: Color::Rgb { r: 244, g: 244, b: 245 },
-            pill_bg: Color::Rgb { r: 228, g: 228, b: 231 },
-            pill_bg_alt: Color::Rgb { r: 212, g: 212, b: 216 },
-            border: Color::Rgb { r: 212, g: 212, b: 216 },
+            surface_elevated: Color::Rgb {
+                r: 244,
+                g: 244,
+                b: 245,
+            },
+            pill_bg: Color::Rgb {
+                r: 228,
+                g: 228,
+                b: 231,
+            },
+            pill_bg_alt: Color::Rgb {
+                r: 212,
+                g: 212,
+                b: 216,
+            },
+            border: Color::Rgb {
+                r: 212,
+                g: 212,
+                b: 216,
+            },
         }
     }
 
@@ -224,7 +320,11 @@ fn parse_color(s: &str) -> Option<Color> {
         "blue" => Some(Color::Blue),
         "magenta" => Some(Color::Magenta),
         "cyan" => Some(Color::Cyan),
-        "white" => Some(Color::Rgb { r: 226, g: 232, b: 240 }),
+        "white" => Some(Color::Rgb {
+            r: 226,
+            g: 232,
+            b: 240,
+        }),
         "gray" | "grey" => Some(Color::Gray),
         "darkgray" | "dark-gray" | "dark_grey" => Some(Color::DarkGray),
         // Bug-hunt: the guard was `s.starts_with('#') && s.len() == 7`
@@ -256,7 +356,14 @@ mod tests {
     #[test]
     fn dark_is_default_palette() {
         let t = Theme::dark();
-        assert_eq!(t.assistant, Color::Rgb { r: 226, g: 232, b: 240 });
+        assert_eq!(
+            t.assistant,
+            Color::Rgb {
+                r: 226,
+                g: 232,
+                b: 240
+            }
+        );
         assert_eq!(t.name, "dark");
     }
 
@@ -264,7 +371,14 @@ mod tests {
     fn assistant_prose_uses_terminal_text_not_accent() {
         let d = Theme::dark();
         let l = Theme::light();
-        assert_eq!(d.assistant, Color::Rgb { r: 226, g: 232, b: 240 });
+        assert_eq!(
+            d.assistant,
+            Color::Rgb {
+                r: 226,
+                g: 232,
+                b: 240
+            }
+        );
         assert_eq!(d.assistant, d.foreground);
         assert_eq!(l.assistant, Color::Black);
         assert_eq!(l.assistant, l.foreground);
@@ -277,9 +391,30 @@ mod tests {
         let t = Theme::dark();
         // Brand purple is preserved, but only as `logo` — never as the
         // UI accent, where it was 3.31:1 on the dark background.
-        assert_eq!(t.logo, Color::Rgb { r: 124, g: 58, b: 237 });
-        assert_eq!(t.accent, Color::Rgb { r: 160, g: 143, b: 232 });
-        assert_eq!(t.tool, Color::Rgb { r: 169, g: 156, b: 239 });
+        assert_eq!(
+            t.logo,
+            Color::Rgb {
+                r: 124,
+                g: 58,
+                b: 237
+            }
+        );
+        assert_eq!(
+            t.accent,
+            Color::Rgb {
+                r: 160,
+                g: 143,
+                b: 232
+            }
+        );
+        assert_eq!(
+            t.tool,
+            Color::Rgb {
+                r: 169,
+                g: 156,
+                b: 239
+            }
+        );
         assert_ne!(t.accent, t.logo);
         // The accent is lighter than the logo (sum of channels), which
         // is what makes it readable and less aggressive on dark.
@@ -300,7 +435,10 @@ mod tests {
     #[test]
     fn parses_named_and_hex_colors() {
         assert_eq!(parse_color("cyan"), Some(Color::Cyan));
-        assert_eq!(parse_color("#ff0000"), Some(Color::Rgb { r: 255, g: 0, b: 0 }));
+        assert_eq!(
+            parse_color("#ff0000"),
+            Some(Color::Rgb { r: 255, g: 0, b: 0 })
+        );
         assert_eq!(parse_color("nope"), None);
     }
 }
@@ -347,9 +485,22 @@ mod coverage_color_parsing {
         // A three-digit hex (#f00) is valid CSS but not accepted
         // here; a regression that accepted it would silently set a
         // color from the wrong digits.
-        assert_eq!(parse_color("#ff0000"), Some(Color::Rgb { r: 255, g: 0, b: 0 }));
-        assert_eq!(parse_color("#000000"), Some(Color::Rgb { r: 0, g: 0, b: 0 }));
-        assert_eq!(parse_color("#ffffff"), Some(Color::Rgb { r: 255, g: 255, b: 255 }));
+        assert_eq!(
+            parse_color("#ff0000"),
+            Some(Color::Rgb { r: 255, g: 0, b: 0 })
+        );
+        assert_eq!(
+            parse_color("#000000"),
+            Some(Color::Rgb { r: 0, g: 0, b: 0 })
+        );
+        assert_eq!(
+            parse_color("#ffffff"),
+            Some(Color::Rgb {
+                r: 255,
+                g: 255,
+                b: 255
+            })
+        );
         // Wrong length.
         assert_eq!(parse_color("#f00"), None);
         assert_eq!(parse_color("#ff00001"), None);
@@ -369,8 +520,14 @@ mod coverage_color_parsing {
 
     #[test]
     fn hex_is_case_insensitive() {
-        assert_eq!(parse_color("#FF0000"), Some(Color::Rgb { r: 255, g: 0, b: 0 }));
-        assert_eq!(parse_color("#Ff0000"), Some(Color::Rgb { r: 255, g: 0, b: 0 }));
+        assert_eq!(
+            parse_color("#FF0000"),
+            Some(Color::Rgb { r: 255, g: 0, b: 0 })
+        );
+        assert_eq!(
+            parse_color("#Ff0000"),
+            Some(Color::Rgb { r: 255, g: 0, b: 0 })
+        );
     }
 
     /// Guard: `parse_color` must not slice mid-char. The pre-fix

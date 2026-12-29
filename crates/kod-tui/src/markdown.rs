@@ -154,12 +154,7 @@ impl RenderCache {
     ///
     /// The returned `Arc` is shared with the cache; the caller can clone
     /// it cheaply to build a `Text` value without copying the lines.
-    pub fn get_or_render(
-        &self,
-        content: &str,
-        width: usize,
-        theme: &Theme,
-    ) -> Arc<Vec<Line>> {
+    pub fn get_or_render(&self, content: &str, width: usize, theme: &Theme) -> Arc<Vec<Line>> {
         let key = CacheKey {
             content_hash: fnv1a(content.as_bytes()),
             content_len: content.len(),
@@ -937,7 +932,14 @@ mod tests {
     #[test]
     fn paragraph_text_uses_the_assistant_colour() {
         let t = theme();
-        assert_eq!(t.assistant, tuvix::style::Color::Rgb { r: 226, g: 232, b: 240 });
+        assert_eq!(
+            t.assistant,
+            tuvix::style::Color::Rgb {
+                r: 226,
+                g: 232,
+                b: 240
+            }
+        );
         let out = render("hello world", 40, &t);
         assert_eq!(out[0].spans[0].style.fg, Some(t.assistant));
     }

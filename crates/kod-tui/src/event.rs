@@ -3,17 +3,17 @@
 //! Provides a unified event system that handles keyboard input,
 //! mouse events, ticks, and custom application events.
 
-use tuvix::CrosstermEvents;
-use tuvix::event::{
-    Event as TuvixEvent, KeyCode as TuvixKeyCode, KeyEventKind, KeyModifiers, MouseButton,
-    MouseEventKind,
-};
 use kod_error::Result;
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 use std::sync::Mutex as StdMutex;
 use std::time::Duration;
 use tokio::sync::{Mutex as TokioMutex, mpsc};
+use tuvix::CrosstermEvents;
+use tuvix::event::{
+    Event as TuvixEvent, KeyCode as TuvixKeyCode, KeyEventKind, KeyModifiers, MouseButton,
+    MouseEventKind,
+};
 
 /// T4-C2: a process-wide wake signal shared by `EventHandler` and
 /// `PrioritySender`. Both push into priority queues that the event
@@ -669,8 +669,7 @@ impl EventHandler {
                                 }
                             }
                             let key_code: KeyCode = key.code.into();
-                            priority_tx
-                                .send_priority(Event::Key(key_code), EventPriority::High);
+                            priority_tx.send_priority(Event::Key(key_code), EventPriority::High);
                         }
                     }
                     TuvixEvent::Paste(text) => {

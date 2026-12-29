@@ -1183,12 +1183,16 @@ impl TaskRouter {
         }
         let built = {
             let dir = dir.clone();
-            let handle = tokio::task::spawn_blocking(move || kod_core_quality::repomap::build_repo_map(&dir));
+            let handle = tokio::task::spawn_blocking(move || {
+                kod_core_quality::repomap::build_repo_map(&dir)
+            });
             match tokio::time::timeout(std::time::Duration::from_millis(1500), handle).await {
                 Ok(Ok(map)) => map,
                 Ok(Err(_)) => return None,
                 Err(_) => {
-                    tracing::info!("repomap build exceeded 1500ms budget; continuing turn without waiting");
+                    tracing::info!(
+                        "repomap build exceeded 1500ms budget; continuing turn without waiting"
+                    );
                     return None;
                 }
             }

@@ -12,12 +12,12 @@
 //! make.
 
 use crate::app::KodApp;
-use tuvix::{Block, Borders, Clear, Paragraph};
 use tuvix::buffer::Buffer;
 use tuvix::geometry::Rect;
 use tuvix::style::{Modifier, Style};
 use tuvix::text::{Line, Span};
 use tuvix::widget::Widget;
+use tuvix::{Block, Borders, Clear, Paragraph};
 
 /// Lines of the diff shown in the dialog. Beyond this, a
 /// `… and N more lines` summary is printed — the user can approve,
