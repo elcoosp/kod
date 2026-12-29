@@ -4931,6 +4931,7 @@ checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
 [[package]]
 name = "tuvix"
 version = "0.15.0"
+source = "git+https://github.com/elcoosp/tuvix?tag=v0.15.0#215dd7517c94edf2ab4f82b455b4efe69f8ee702"
 dependencies = [
  "crossterm",
  "tuvix-backend-ansi",
@@ -4944,6 +4945,7 @@ dependencies = [
 [[package]]
 name = "tuvix-backend-ansi"
 version = "0.15.0"
+source = "git+https://github.com/elcoosp/tuvix?tag=v0.15.0#215dd7517c94edf2ab4f82b455b4efe69f8ee702"
 dependencies = [
  "tuvix-core",
 ]
@@ -4951,6 +4953,7 @@ dependencies = [
 [[package]]
 name = "tuvix-backend-crossterm"
 version = "0.15.0"
+source = "git+https://github.com/elcoosp/tuvix?tag=v0.15.0#215dd7517c94edf2ab4f82b455b4efe69f8ee702"
 dependencies = [
  "crossterm",
  "tuvix-core",
@@ -4959,6 +4962,7 @@ dependencies = [
 [[package]]
 name = "tuvix-backend-termion"
 version = "0.15.0"
+source = "git+https://github.com/elcoosp/tuvix?tag=v0.15.0#215dd7517c94edf2ab4f82b455b4efe69f8ee702"
 dependencies = [
  "termion",
  "tuvix-backend-ansi",
@@ -4968,6 +4972,7 @@ dependencies = [
 [[package]]
 name = "tuvix-core"
 version = "0.15.0"
+source = "git+https://github.com/elcoosp/tuvix?tag=v0.15.0#215dd7517c94edf2ab4f82b455b4efe69f8ee702"
 dependencies = [
  "bitflags 2.13.2",
  "unicode-segmentation",
@@ -4977,6 +4982,7 @@ dependencies = [
 [[package]]
 name = "tuvix-ffi"
 version = "0.15.0"
+source = "git+https://github.com/elcoosp/tuvix?tag=v0.15.0#215dd7517c94edf2ab4f82b455b4efe69f8ee702"
 dependencies = [
  "tuvix-core",
 ]
@@ -4984,6 +4990,7 @@ dependencies = [
 [[package]]
 name = "tuvix-widgets"
 version = "0.15.0"
+source = "git+https://github.com/elcoosp/tuvix?tag=v0.15.0#215dd7517c94edf2ab4f82b455b4efe69f8ee702"
 dependencies = [
  "bitflags 2.13.2",
  "tuvix-core",

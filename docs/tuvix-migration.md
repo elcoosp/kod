@@ -1,7 +1,7 @@
 
 # Mission: Migrate `kod-tui` from `ratatui` to `elcoosp/tuvix` & Benchmark Before vs. After
 
-You are leading the full migration of `crates/kod-tui` from `ratatui` (`0.30.x`) + `crossterm` to **`tuvix`** (`git = "https://github.com"`, crate `tuvix`). Your goal is zero functional regressions, preservation of the **Violet Obsidian TUI** design system (including the interlocking Powerline capsule pill rail ``/``, syntax-highlighted unified diffs, and all modals), plus unlocking `tuvix`'s architectural advantages and delivering a **comprehensive benchmark report with concrete numbers**.
+You are leading the full migration of `crates/kod-tui` from `ratatui` (`0.30.x`) + `crossterm` to **`tuvix`** (`git = "https://github.com/elcoosp/tuvix", tag = "v0.15.0"`, crate `tuvix`). Your goal is zero functional regressions, preservation of the **Violet Obsidian TUI** design system (including the interlocking Powerline capsule pill rail ``/``, syntax-highlighted unified diffs, and all modals), plus unlocking `tuvix`'s architectural advantages and delivering a **comprehensive benchmark report with concrete numbers**.
 
 ---
 
@@ -22,7 +22,7 @@ Before modifying any code, record reproducible baseline metrics for `ratatui` in
 
 ## Phase 2: Dependency & Core Adapter Migration (`Cargo.toml` → `elcoosp/tuvix`)
 1. **Update Workspace & Crate Dependencies:**
-   - Replace `ratatui`, `ratatui-core`, `ratatui-widgets`, `ratatui-crossterm`, `ratatui-macros` with `tuvix = { git = "https://github.com" }` (inspect `elcoosp/tuvix` `Cargo.toml` / `crates/tuvix` to pull the exact facade crate and features).
+   - Replace `ratatui`, `ratatui-core`, `ratatui-widgets`, `ratatui-crossterm`, `ratatui-macros` with `tuvix = { git = "https://github.com/elcoosp/tuvix", tag = "v0.15.0" }`.
    - Remove unused `ratatui` / `crossterm` duplicate glue where `tuvix`'s terminal backend (`CrosstermBackend` / `Terminal`) supersedes it.
 2. **Migrate Core Primitives (`theme.rs`, `highlight.rs`, `markdown.rs`, `render_cache.rs`):**
    - Port `Theme` (`Violet Obsidian` `#0F1117` / `#161922` / `#7C3AED` / `#8B5CF6` / `#34D399` / `#38BDF8`) to `tuvix::style::{Color, Modifier, Style}`.

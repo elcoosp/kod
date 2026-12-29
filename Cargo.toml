@@ -233,7 +233,7 @@ tracing-subscriber = { version = "0.3.23", features = ["env-filter", "json", "fm
 
 # TUI — migrated from ratatui 0.30.2 + crossterm 0.29 to tuvix 0.15.0
 # (local path dependency; the doc's `git = "https://github.com"` URL was broken).
-tuvix = { path = "../tuvix/crates/tuvix", version = "0.15.0" }
+tuvix = { git = "https://github.com/elcoosp/tuvix", tag = "v0.15.0", version = "0.15.0" }
 # Syntax highlighting in the chat widget. `default-syntaxes` and
 # `default-themes` bundle the common languages (Rust, Python, JS, TS,
 # Go, …) — pulling them in avoids a runtime file-system lookup that a

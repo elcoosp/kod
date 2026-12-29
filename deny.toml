@@ -86,6 +86,8 @@ allow-registry = ["https://github.com/rust-lang/crates.io-index"]
 # the lockfile resolves to the same commit.
 allow-git = [
     "https://github.com/elcoosp/typesafe-ai-rs",
+    # The TUI framework, pinned by tag v0.15.0 (RT.1).
+    "https://github.com/elcoosp/tuvix",
     # Dev-only: the TUI e2e harness (terminal-testlib). Not linked
     # into the release binary.
     "https://github.com/raibid-labs/ratatui-testlib",
