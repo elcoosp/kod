@@ -36,3 +36,12 @@
 # the runner, producing SIGILL on older CPUs. For local native
 # builds, use `cargo build --release -C target-cpu=native` (or the
 # `just build-native` recipe).
+
+# Local co-development against a sibling elcoosp/tuvix checkout.
+# The workspace dependency on tuvix is pinned by git tag (v0.15.0) so a
+# fresh clone and CI build without any sibling checkout. When editing
+# tuvix and kod together, uncomment the patch below (or run
+# `just dev-tuvix` for a one-shot `--config` override):
+#
+# [patch."https://github.com/elcoosp/tuvix"]
+# tuvix = { path = "../tuvix/crates/tuvix" }

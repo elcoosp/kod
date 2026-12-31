@@ -3,16 +3,17 @@
 //! Provides a unified event system that handles keyboard input,
 //! mouse events, ticks, and custom application events.
 
-use crossterm::event::{
-    Event as CrosstermEvent, EventStream, KeyCode as CrosstermKeyCode, KeyEventKind, KeyModifiers,
-};
-use futures::StreamExt as _;
 use kod_error::Result;
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 use std::sync::Mutex as StdMutex;
 use std::time::Duration;
 use tokio::sync::{Mutex as TokioMutex, mpsc};
+use tuvix::CrosstermEvents;
+use tuvix::event::{
+    Event as TuvixEvent, KeyCode as TuvixKeyCode, KeyEventKind, KeyModifiers, MouseButton,
+    MouseEventKind,
+};
 
 /// T4-C2: a process-wide wake signal shared by `EventHandler` and
 /// `PrioritySender`. Both push into priority queues that the event
@@ -78,31 +79,32 @@ pub enum KeyCode {
     CtrlRight,
     /// A function key.
     F(u8),
-    /// F2g-12: a crossterm key the mapping does not name (Insert,
+    /// F2g-12: a tuvix key the mapping does not name (Insert,
     /// Media, …). Ignored by the input loop rather than typed as a
     /// phantom space.
     Ignore,
 }
 
-impl From<CrosstermKeyCode> for KeyCode {
-    fn from(code: CrosstermKeyCode) -> Self {
+impl From<TuvixKeyCode> for KeyCode {
+    fn from(code: TuvixKeyCode) -> Self {
         match code {
-            CrosstermKeyCode::Char(c) => KeyCode::Char(c),
-            CrosstermKeyCode::Enter => KeyCode::Enter,
-            CrosstermKeyCode::Esc => KeyCode::Escape,
-            CrosstermKeyCode::Backspace => KeyCode::Backspace,
-            CrosstermKeyCode::Delete => KeyCode::Delete,
-            CrosstermKeyCode::Up => KeyCode::Up,
-            CrosstermKeyCode::Down => KeyCode::Down,
-            CrosstermKeyCode::Left => KeyCode::Left,
-            CrosstermKeyCode::Right => KeyCode::Right,
-            CrosstermKeyCode::Home => KeyCode::Home,
-            CrosstermKeyCode::End => KeyCode::End,
-            CrosstermKeyCode::PageUp => KeyCode::PageUp,
-            CrosstermKeyCode::PageDown => KeyCode::PageDown,
-            CrosstermKeyCode::Tab => KeyCode::Tab,
-            CrosstermKeyCode::BackTab => KeyCode::BackTab,
-            CrosstermKeyCode::F(n) => KeyCode::F(n),
+            TuvixKeyCode::Char(c) => KeyCode::Char(c),
+            TuvixKeyCode::Enter => KeyCode::Enter,
+            // The only renamed variant: crossterm `Escape` is tuvix `Esc`.
+            TuvixKeyCode::Esc => KeyCode::Escape,
+            TuvixKeyCode::Backspace => KeyCode::Backspace,
+            TuvixKeyCode::Delete => KeyCode::Delete,
+            TuvixKeyCode::Up => KeyCode::Up,
+            TuvixKeyCode::Down => KeyCode::Down,
+            TuvixKeyCode::Left => KeyCode::Left,
+            TuvixKeyCode::Right => KeyCode::Right,
+            TuvixKeyCode::Home => KeyCode::Home,
+            TuvixKeyCode::End => KeyCode::End,
+            TuvixKeyCode::PageUp => KeyCode::PageUp,
+            TuvixKeyCode::PageDown => KeyCode::PageDown,
+            TuvixKeyCode::Tab => KeyCode::Tab,
+            TuvixKeyCode::BackTab => KeyCode::BackTab,
+            TuvixKeyCode::F(n) => KeyCode::F(n),
             // F2g-12: unmapped keys (Insert, Media, …) must not type a
             // phantom space. `Ignore` is a no-op in the input loop.
             _ => KeyCode::Ignore,
@@ -353,6 +355,13 @@ pub enum Event {
     Quit,
     /// The terminal was resized.
     Resize(u16, u16),
+    /// A left-button press on a terminal cell (pill clicks).
+    MouseClick {
+        /// The cell column of the press.
+        column: u16,
+        /// The cell row of the press.
+        row: u16,
+    },
 }
 
 /// One item of an [`Event::ApprovalBatchRequested`].
@@ -585,90 +594,115 @@ impl EventHandler {
 
         let handle = tokio::spawn(async move {
             let priority_tx = priority_tx;
-            let mut reader = EventStream::new();
+            // The tuvix crossterm reader thread translates native
+            // crossterm events into tuvix events and forwards them
+            // into the paired `EventStream`; `next_event()` awaits
+            // the next one (`None` when the reader ends). This
+            // replaces crossterm's `EventStream` + `StreamExt::next()`:
+            // the tuvix stream is not a `futures::Stream` (no `poll`
+            // via `StreamExt`), it only offers `next_event()` /
+            // `try_next()`. `_reader` must stay alive for the whole
+            // task: dropping it stops (and joins) the reader thread.
+            // If spawning fails (no terminal), the loop simply
+            // produces no input rather than panicking.
+            let Ok((_reader, mut stream)) = CrosstermEvents::spawn() else {
+                return;
+            };
 
             while is_running.load(std::sync::atomic::Ordering::SeqCst) {
-                if let Some(Ok(event)) = reader.next().await {
-                    match event {
-                        CrosstermEvent::Key(key) => {
-                            if key.kind == KeyEventKind::Press {
-                                // Ctrl combos that edit or cancel — map them
-                                // before the plain char so typing is unaffected.
-                                if key.modifiers.contains(KeyModifiers::CONTROL) {
-                                    let mapped = match key.code {
-                                        CrosstermKeyCode::Char('c' | 'C') => Some(KeyCode::CtrlC),
-                                        CrosstermKeyCode::Char('j' | 'J') => Some(KeyCode::CtrlJ),
-                                        CrosstermKeyCode::Char('k' | 'K') => Some(KeyCode::CtrlK),
-                                        CrosstermKeyCode::Char('u' | 'U') => Some(KeyCode::CtrlU),
-                                        CrosstermKeyCode::Char('w' | 'W') => Some(KeyCode::CtrlW),
-                                        CrosstermKeyCode::Char('e' | 'E') => Some(KeyCode::CtrlE),
-                                        CrosstermKeyCode::Left => Some(KeyCode::CtrlLeft),
-                                        CrosstermKeyCode::Right => Some(KeyCode::CtrlRight),
-                                        _ => None,
-                                    };
-                                    if let Some(code) = mapped {
-                                        priority_tx
-                                            .send_priority(Event::Key(code), EventPriority::High);
-                                        continue;
-                                    }
-                                }
-                                // Shift+Enter inserts a newline (plain Enter sends).
-                                if key.modifiers.contains(KeyModifiers::SHIFT)
-                                    && matches!(key.code, CrosstermKeyCode::Enter)
-                                {
-                                    priority_tx.send_priority(
-                                        Event::Key(KeyCode::ShiftEnter),
-                                        EventPriority::High,
-                                    );
+                let Some(event) = stream.next_event().await else {
+                    break;
+                };
+                match event {
+                    TuvixEvent::Key(key) => {
+                        if key.kind == KeyEventKind::Press {
+                            // Ctrl combos that edit or cancel — map them
+                            // before the plain char so typing is unaffected.
+                            if key.modifiers.contains(KeyModifiers::CONTROL) {
+                                let mapped = match key.code {
+                                    TuvixKeyCode::Char('c' | 'C') => Some(KeyCode::CtrlC),
+                                    TuvixKeyCode::Char('j' | 'J') => Some(KeyCode::CtrlJ),
+                                    TuvixKeyCode::Char('k' | 'K') => Some(KeyCode::CtrlK),
+                                    TuvixKeyCode::Char('u' | 'U') => Some(KeyCode::CtrlU),
+                                    TuvixKeyCode::Char('w' | 'W') => Some(KeyCode::CtrlW),
+                                    TuvixKeyCode::Char('e' | 'E') => Some(KeyCode::CtrlE),
+                                    TuvixKeyCode::Left => Some(KeyCode::CtrlLeft),
+                                    TuvixKeyCode::Right => Some(KeyCode::CtrlRight),
+                                    _ => None,
+                                };
+                                if let Some(code) = mapped {
+                                    priority_tx
+                                        .send_priority(Event::Key(code), EventPriority::High);
                                     continue;
                                 }
-                                // Shift+↑/↓ scrolls (laptop keyboards often
-                                // have no PgUp/PgDn); Fn+↑/↓ already arrives
-                                // as PageUp/PageDown from the terminal.
-                                if key.modifiers.contains(KeyModifiers::SHIFT) {
-                                    match key.code {
-                                        CrosstermKeyCode::Up => {
-                                            priority_tx.send_priority(
-                                                Event::Key(KeyCode::PageUp),
-                                                EventPriority::High,
-                                            );
-                                            continue;
-                                        }
-                                        CrosstermKeyCode::Down => {
-                                            priority_tx.send_priority(
-                                                Event::Key(KeyCode::PageDown),
-                                                EventPriority::High,
-                                            );
-                                            continue;
-                                        }
-                                        _ => {}
+                            }
+                            // Shift+Enter inserts a newline (plain Enter sends).
+                            if key.modifiers.contains(KeyModifiers::SHIFT)
+                                && matches!(key.code, TuvixKeyCode::Enter)
+                            {
+                                priority_tx.send_priority(
+                                    Event::Key(KeyCode::ShiftEnter),
+                                    EventPriority::High,
+                                );
+                                continue;
+                            }
+                            // Shift+↑/↓ scrolls (laptop keyboards often
+                            // have no PgUp/PgDn); Fn+↑/↓ already arrives
+                            // as PageUp/PageDown from the terminal.
+                            if key.modifiers.contains(KeyModifiers::SHIFT) {
+                                match key.code {
+                                    TuvixKeyCode::Up => {
+                                        priority_tx.send_priority(
+                                            Event::Key(KeyCode::PageUp),
+                                            EventPriority::High,
+                                        );
+                                        continue;
                                     }
+                                    TuvixKeyCode::Down => {
+                                        priority_tx.send_priority(
+                                            Event::Key(KeyCode::PageDown),
+                                            EventPriority::High,
+                                        );
+                                        continue;
+                                    }
+                                    _ => {}
                                 }
-                                let key_code: KeyCode = key.code.into();
-                                priority_tx
-                                    .send_priority(Event::Key(key_code), EventPriority::High);
                             }
+                            let key_code: KeyCode = key.code.into();
+                            priority_tx.send_priority(Event::Key(key_code), EventPriority::High);
                         }
-                        CrosstermEvent::Paste(text) => {
-                            let _ = tx.send(Event::Paste(text)).await;
-                        }
-                        CrosstermEvent::Resize(w, h) => {
-                            let _ = tx.send(Event::Resize(w, h)).await;
-                        }
-                        CrosstermEvent::Mouse(mouse) => {
-                            use crossterm::event::MouseEventKind;
-                            match mouse.kind {
-                                MouseEventKind::ScrollUp => {
-                                    let _ = tx.send(Event::Key(KeyCode::PageUp)).await;
-                                }
-                                MouseEventKind::ScrollDown => {
-                                    let _ = tx.send(Event::Key(KeyCode::PageDown)).await;
-                                }
-                                _ => {}
-                            }
-                        }
-                        _ => {}
                     }
+                    TuvixEvent::Paste(text) => {
+                        let _ = tx.send(Event::Paste(text)).await;
+                    }
+                    TuvixEvent::Resize(w, h) => {
+                        let _ = tx.send(Event::Resize(w, h)).await;
+                    }
+                    TuvixEvent::Mouse(mouse) => {
+                        // The wheel is translated to `KeyCode::PageUp` /
+                        // `PageDown` (the main loop scrolls on those keys),
+                        // and a left-button press is forwarded as
+                        // `Event::MouseClick` for activity-rail pill clicks.
+                        // Other mouse events are ignored.
+                        match mouse.kind {
+                            MouseEventKind::ScrollUp => {
+                                let _ = tx.send(Event::Key(KeyCode::PageUp)).await;
+                            }
+                            MouseEventKind::ScrollDown => {
+                                let _ = tx.send(Event::Key(KeyCode::PageDown)).await;
+                            }
+                            MouseEventKind::Down(MouseButton::Left) => {
+                                let _ = tx
+                                    .send(Event::MouseClick {
+                                        column: mouse.column,
+                                        row: mouse.row,
+                                    })
+                                    .await;
+                            }
+                            _ => {}
+                        }
+                    }
+                    _ => {}
                 }
             }
         });
@@ -682,8 +716,9 @@ impl EventHandler {
         self.is_running
             .store(false, std::sync::atomic::Ordering::SeqCst);
         // F2g-15: wake the task. The flag alone cannot interrupt a
-        // `reader.next().await`; aborting the handle drops the parked
-        // task (and its `EventStream`).
+        // `stream.next_event().await`; aborting the handle drops the
+        // parked task (and its `CrosstermEvents` reader, whose drop
+        // stops and joins the reader thread).
         if let Ok(mut g) = self.input_task.lock()
             && let Some(h) = g.take()
         {
@@ -747,14 +782,14 @@ mod tests {
     }
 
     #[test]
-    fn test_keycode_from_crossterm() {
-        let key: KeyCode = CrosstermKeyCode::Char('a').into();
+    fn test_keycode_from_tuvix() {
+        let key: KeyCode = TuvixKeyCode::Char('a').into();
         assert_eq!(key, KeyCode::Char('a'));
 
-        let key: KeyCode = CrosstermKeyCode::Enter.into();
+        let key: KeyCode = TuvixKeyCode::Enter.into();
         assert_eq!(key, KeyCode::Enter);
 
-        let key: KeyCode = CrosstermKeyCode::Esc.into();
+        let key: KeyCode = TuvixKeyCode::Esc.into();
         assert_eq!(key, KeyCode::Escape);
     }
 }
@@ -1054,27 +1089,27 @@ mod coverage_event_handler {
     // ---- KeyCode::from mapping table -----------------------------------
 
     #[test]
-    fn keycode_from_crossterm_covers_every_mapped_variant() {
-        use crossterm::event::KeyCode as CK;
-        let cases: &[(CK, KeyCode)] = &[
-            (CK::Char('x'), KeyCode::Char('x')),
-            (CK::Char('\n'), KeyCode::Char('\n')),
-            (CK::Enter, KeyCode::Enter),
-            (CK::Esc, KeyCode::Escape),
-            (CK::Backspace, KeyCode::Backspace),
-            (CK::Delete, KeyCode::Delete),
-            (CK::Up, KeyCode::Up),
-            (CK::Down, KeyCode::Down),
-            (CK::Left, KeyCode::Left),
-            (CK::Right, KeyCode::Right),
-            (CK::Home, KeyCode::Home),
-            (CK::End, KeyCode::End),
-            (CK::PageUp, KeyCode::PageUp),
-            (CK::PageDown, KeyCode::PageDown),
-            (CK::Tab, KeyCode::Tab),
-            (CK::BackTab, KeyCode::BackTab),
-            (CK::F(1), KeyCode::F(1)),
-            (CK::F(12), KeyCode::F(12)),
+    fn keycode_from_tuvix_covers_every_mapped_variant() {
+        use tuvix::event::KeyCode as TK;
+        let cases: &[(TK, KeyCode)] = &[
+            (TK::Char('x'), KeyCode::Char('x')),
+            (TK::Char('\n'), KeyCode::Char('\n')),
+            (TK::Enter, KeyCode::Enter),
+            (TK::Esc, KeyCode::Escape),
+            (TK::Backspace, KeyCode::Backspace),
+            (TK::Delete, KeyCode::Delete),
+            (TK::Up, KeyCode::Up),
+            (TK::Down, KeyCode::Down),
+            (TK::Left, KeyCode::Left),
+            (TK::Right, KeyCode::Right),
+            (TK::Home, KeyCode::Home),
+            (TK::End, KeyCode::End),
+            (TK::PageUp, KeyCode::PageUp),
+            (TK::PageDown, KeyCode::PageDown),
+            (TK::Tab, KeyCode::Tab),
+            (TK::BackTab, KeyCode::BackTab),
+            (TK::F(1), KeyCode::F(1)),
+            (TK::F(12), KeyCode::F(12)),
         ];
         for (input, expected) in cases {
             assert_eq!(KeyCode::from(*input), *expected, "mapping for {input:?}");
@@ -1082,16 +1117,16 @@ mod coverage_event_handler {
     }
 
     #[test]
-    fn keycode_from_crossterm_unmapped_variants_map_to_ignore() {
-        // F2g-12: an unmapped `CrosstermKeyCode` (Null, Insert, media
+    fn keycode_from_tuvix_unmapped_variants_map_to_ignore() {
+        // F2g-12: an unmapped tuvix `KeyCode` (Null, Insert, media
         // keys …) must NOT reach the app as a phantom space — that
         // typed a space on every media-key press. It maps to
         // `KeyCode::Ignore`, which the input loop drops. This test
-        // tracks the fix in `From<CrosstermKeyCode>`; the previous
+        // tracks the fix in `From<tuvix::event::KeyCode>`; the previous
         // name/assertions tracked the pre-fix behavior and were left
         // stale when the mapping changed.
-        use crossterm::event::KeyCode as CK;
-        assert_eq!(KeyCode::from(CK::Null), KeyCode::Ignore);
-        assert_eq!(KeyCode::from(CK::Insert), KeyCode::Ignore);
+        use tuvix::event::KeyCode as TK;
+        assert_eq!(KeyCode::from(TK::Null), KeyCode::Ignore);
+        assert_eq!(KeyCode::from(TK::Insert), KeyCode::Ignore);
     }
 }

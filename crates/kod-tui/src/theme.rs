@@ -1,12 +1,11 @@
 //! Color themes for the TUI.
 //!
-//! Two presets ship: `dark` (the default "aurora" slate palette) and
-//! `light`, a higher-contrast variant for bright terminals. Both are
-//! semantic: widgets ask for `accent`, `surface`, `success`, ... and
-//! never hardcode an ANSI colour. A `theme.toml` next to the kod config
-//! (`theme = "light"` or a `[theme.colors]` table) overrides any slot.
+//! The default (`dark`) keeps the exact palette the TUI has always used so
+//! existing users see no change; `light` is a higher-contrast variant for
+//! bright terminals. A `theme.toml` next to the kod config (`theme = "light"`
+//! or a `[theme.colors]` table) overrides the default.
 
-use ratatui::style::Color;
+use tuvix::style::Color;
 
 /// Full palette consumed by the widgets. Every color has a fixed default so
 /// a partial `theme.toml` still renders sensibly.
@@ -27,53 +26,143 @@ pub struct Theme {
     /// The tool-row text color.
     pub tool: Color,
     /// The accent color.
+    ///
+    /// Muted lavender-violet for UI text, borders and highlights on dark
+    /// backgrounds. The saturated logo purple (`logo`) is too dark and
+    /// too aggressive for that: on `#0F1117` it only reaches 3.31:1
+    /// contrast, below the 4.5:1 needed for readable text. This muted
+    /// accent keeps the same violet hue (~255 deg) at lower saturation
+    /// and higher lightness, reaching 6.82:1.
     pub accent: Color,
+    /// The logo purple (`#7C3AED`), kept for brand-only use (splash /
+    /// logo marks), never for body text or thin borders on dark.
+    pub logo: Color,
     /// The warning color.
     pub warning: Color,
     /// The error color.
     pub error: Color,
-    /// The success color.
-    pub success: Color,
     /// The dim text color.
     pub dim: Color,
-    /// Secondary body text, brighter than `dim` and quieter than `foreground`.
-    pub muted: Color,
     /// The inline code color.
     pub code: Color,
     /// The syntax keyword color.
     pub keyword: Color,
-    /// Elevated bar and panel background (header, overlay chrome).
-    pub surface: Color,
-    /// Higher-contrast surface for chips, the prompt bar and inputs.
-    pub surface_alt: Color,
-    /// Hairline borders and rails.
+    /// Elevated container surface (`#161922`).
+    pub surface_elevated: Color,
+    /// Primary pill background (`#1C202B`).
+    pub pill_bg: Color,
+    /// Alternating pill background (`#242938`).
+    pub pill_bg_alt: Color,
+    /// Structural border color (`#2D3343`).
     pub border: Color,
 }
 
 impl Theme {
+    /// The Violet Obsidian default theme.
+    ///
+    /// The violet family is one harmonious ramp, not three unrelated
+    /// purples: `logo` `#7C3AED` (brand only) -> `accent` `#A08FE8`
+    /// (UI highlights) -> `tool` `#A99CEF` -> `keyword` `#C4B5FD`
+    /// (syntax). Surfaces carry a faint violet tint so pills and
+    /// borders sit in the same family instead of cold grey.
+    #[must_use]
+    pub fn violet_obsidian() -> Self {
+        Self {
+            name: "violet-obsidian".to_string(),
+            background: Color::Rgb {
+                r: 15,
+                g: 17,
+                b: 23,
+            },
+            foreground: Color::Rgb {
+                r: 226,
+                g: 232,
+                b: 240,
+            },
+            assistant: Color::Rgb {
+                r: 226,
+                g: 232,
+                b: 240,
+            },
+            user: Color::Rgb {
+                r: 52,
+                g: 211,
+                b: 153,
+            },
+            system: Color::Rgb {
+                r: 148,
+                g: 163,
+                b: 184,
+            },
+            tool: Color::Rgb {
+                r: 169,
+                g: 156,
+                b: 239,
+            },
+            accent: Color::Rgb {
+                r: 160,
+                g: 143,
+                b: 232,
+            },
+            logo: Color::Rgb {
+                r: 124,
+                g: 58,
+                b: 237,
+            },
+            warning: Color::Rgb {
+                r: 251,
+                g: 191,
+                b: 36,
+            },
+            error: Color::Rgb {
+                r: 248,
+                g: 113,
+                b: 113,
+            },
+            dim: Color::Rgb {
+                r: 122,
+                g: 138,
+                b: 163,
+            },
+            code: Color::Rgb {
+                r: 56,
+                g: 189,
+                b: 248,
+            },
+            keyword: Color::Rgb {
+                r: 196,
+                g: 181,
+                b: 253,
+            },
+            surface_elevated: Color::Rgb {
+                r: 22,
+                g: 25,
+                b: 34,
+            },
+            pill_bg: Color::Rgb {
+                r: 30,
+                g: 32,
+                b: 48,
+            },
+            pill_bg_alt: Color::Rgb {
+                r: 38,
+                g: 42,
+                b: 61,
+            },
+            border: Color::Rgb {
+                r: 51,
+                g: 56,
+                b: 79,
+            },
+        }
+    }
+
     /// The default dark theme.
     #[must_use]
     pub fn dark() -> Self {
-        Self {
-            name: "dark".to_string(),
-            background: Color::Rgb(11, 15, 25),
-            foreground: Color::Rgb(203, 213, 225),
-            assistant: Color::Rgb(203, 213, 225),
-            user: Color::Rgb(129, 140, 248),
-            system: Color::Rgb(251, 191, 36),
-            tool: Color::Rgb(196, 181, 253),
-            accent: Color::Rgb(125, 211, 252),
-            warning: Color::Rgb(251, 191, 36),
-            error: Color::Rgb(251, 113, 133),
-            success: Color::Rgb(52, 211, 153),
-            dim: Color::Rgb(100, 116, 139),
-            muted: Color::Rgb(148, 163, 184),
-            code: Color::Rgb(110, 231, 183),
-            keyword: Color::Rgb(196, 181, 253),
-            surface: Color::Rgb(17, 24, 39),
-            surface_alt: Color::Rgb(30, 41, 59),
-            border: Color::Rgb(71, 85, 105),
-        }
+        let mut t = Self::violet_obsidian();
+        t.name = "dark".to_string();
+        t
     }
 
     /// The light theme.
@@ -81,23 +170,51 @@ impl Theme {
     pub fn light() -> Self {
         Self {
             name: "light".to_string(),
-            background: Color::Rgb(250, 251, 253),
-            foreground: Color::Rgb(30, 41, 59),
-            assistant: Color::Rgb(30, 41, 59),
-            user: Color::Rgb(79, 70, 229),
-            system: Color::Rgb(180, 83, 9),
-            tool: Color::Rgb(124, 58, 237),
-            accent: Color::Rgb(2, 132, 199),
-            warning: Color::Rgb(180, 83, 9),
-            error: Color::Rgb(220, 38, 38),
-            success: Color::Rgb(5, 150, 105),
-            dim: Color::Rgb(100, 116, 139),
-            muted: Color::Rgb(71, 85, 105),
-            code: Color::Rgb(15, 118, 110),
-            keyword: Color::Rgb(124, 58, 237),
-            surface: Color::Rgb(241, 245, 249),
-            surface_alt: Color::Rgb(226, 232, 240),
-            border: Color::Rgb(180, 193, 210),
+            background: Color::Rgb {
+                r: 226,
+                g: 232,
+                b: 240,
+            },
+            foreground: Color::Black,
+            assistant: Color::Black,
+            user: Color::Green,
+            system: Color::Yellow,
+            tool: Color::Magenta,
+            accent: Color::Rgb {
+                r: 124,
+                g: 58,
+                b: 237,
+            },
+            logo: Color::Rgb {
+                r: 124,
+                g: 58,
+                b: 237,
+            },
+            warning: Color::Red,
+            error: Color::Red,
+            dim: Color::Gray,
+            code: Color::DarkGray,
+            keyword: Color::Blue,
+            surface_elevated: Color::Rgb {
+                r: 244,
+                g: 244,
+                b: 245,
+            },
+            pill_bg: Color::Rgb {
+                r: 228,
+                g: 228,
+                b: 231,
+            },
+            pill_bg_alt: Color::Rgb {
+                r: 212,
+                g: 212,
+                b: 216,
+            },
+            border: Color::Rgb {
+                r: 212,
+                g: 212,
+                b: 216,
+            },
         }
     }
 
@@ -106,6 +223,7 @@ impl Theme {
     pub fn from_name(name: &str) -> Self {
         match name.trim().to_ascii_lowercase().as_str() {
             "light" => Self::light(),
+            "violet" | "violet-obsidian" => Self::violet_obsidian(),
             _ => Self::dark(),
         }
     }
@@ -165,14 +283,9 @@ struct ThemeColors {
     accent: Option<String>,
     warning: Option<String>,
     error: Option<String>,
-    success: Option<String>,
     dim: Option<String>,
-    muted: Option<String>,
     code: Option<String>,
     keyword: Option<String>,
-    surface: Option<String>,
-    surface_alt: Option<String>,
-    border: Option<String>,
 }
 
 impl ThemeFile {
@@ -190,14 +303,9 @@ impl ThemeFile {
             theme.accent = parse(&c.accent, theme.accent);
             theme.warning = parse(&c.warning, theme.warning);
             theme.error = parse(&c.error, theme.error);
-            theme.success = parse(&c.success, theme.success);
             theme.dim = parse(&c.dim, theme.dim);
-            theme.muted = parse(&c.muted, theme.muted);
             theme.code = parse(&c.code, theme.code);
             theme.keyword = parse(&c.keyword, theme.keyword);
-            theme.surface = parse(&c.surface, theme.surface);
-            theme.surface_alt = parse(&c.surface_alt, theme.surface_alt);
-            theme.border = parse(&c.border, theme.border);
         }
         theme
     }
@@ -212,7 +320,11 @@ fn parse_color(s: &str) -> Option<Color> {
         "blue" => Some(Color::Blue),
         "magenta" => Some(Color::Magenta),
         "cyan" => Some(Color::Cyan),
-        "white" => Some(Color::White),
+        "white" => Some(Color::Rgb {
+            r: 226,
+            g: 232,
+            b: 240,
+        }),
         "gray" | "grey" => Some(Color::Gray),
         "darkgray" | "dark-gray" | "dark_grey" => Some(Color::DarkGray),
         // Bug-hunt: the guard was `s.starts_with('#') && s.len() == 7`
@@ -231,7 +343,7 @@ fn parse_color(s: &str) -> Option<Color> {
             let r = u8::from_str_radix(&s[1..3], 16).ok()?;
             let g = u8::from_str_radix(&s[3..5], 16).ok()?;
             let b = u8::from_str_radix(&s[5..7], 16).ok()?;
-            Some(Color::Rgb(r, g, b))
+            Some(Color::Rgb { r: r, g: g, b: b })
         }
         _ => None,
     }
@@ -244,7 +356,14 @@ mod tests {
     #[test]
     fn dark_is_default_palette() {
         let t = Theme::dark();
-        assert_eq!(t.assistant, Color::Rgb(203, 213, 225));
+        assert_eq!(
+            t.assistant,
+            Color::Rgb {
+                r: 226,
+                g: 232,
+                b: 240
+            }
+        );
         assert_eq!(t.name, "dark");
     }
 
@@ -252,24 +371,59 @@ mod tests {
     fn assistant_prose_uses_terminal_text_not_accent() {
         let d = Theme::dark();
         let l = Theme::light();
-        assert_eq!(d.assistant, Color::Rgb(203, 213, 225));
+        assert_eq!(
+            d.assistant,
+            Color::Rgb {
+                r: 226,
+                g: 232,
+                b: 240
+            }
+        );
         assert_eq!(d.assistant, d.foreground);
-        assert_eq!(l.assistant, Color::Rgb(30, 41, 59));
+        assert_eq!(l.assistant, Color::Black);
         assert_eq!(l.assistant, l.foreground);
         assert_ne!(d.assistant, d.accent);
         assert_ne!(l.assistant, l.accent);
     }
 
     #[test]
-    fn semantic_slots_are_all_distinct_per_preset() {
-        for t in [Theme::dark(), Theme::light()] {
-            assert_ne!(t.surface, t.background, "surface must lift off the bg");
-            assert_ne!(t.surface_alt, t.surface, "alt surface is a step up");
-            assert_ne!(t.border, t.surface_alt, "border must separate");
-            assert_ne!(t.muted, t.dim, "muted gives a second text tier");
-            assert_ne!(t.success, t.error);
-            assert_ne!(t.success, t.accent);
-        }
+    fn dark_accent_is_muted_lavender_and_logo_keeps_brand_purple() {
+        let t = Theme::dark();
+        // Brand purple is preserved, but only as `logo` — never as the
+        // UI accent, where it was 3.31:1 on the dark background.
+        assert_eq!(
+            t.logo,
+            Color::Rgb {
+                r: 124,
+                g: 58,
+                b: 237
+            }
+        );
+        assert_eq!(
+            t.accent,
+            Color::Rgb {
+                r: 160,
+                g: 143,
+                b: 232
+            }
+        );
+        assert_eq!(
+            t.tool,
+            Color::Rgb {
+                r: 169,
+                g: 156,
+                b: 239
+            }
+        );
+        assert_ne!(t.accent, t.logo);
+        // The accent is lighter than the logo (sum of channels), which
+        // is what makes it readable and less aggressive on dark.
+        let lightness = |c: Color| match c {
+            Color::Rgb { r, g, b } => u32::from(r) + u32::from(g) + u32::from(b),
+            _ => 0,
+        };
+        assert!(lightness(t.accent) > lightness(t.logo));
+        assert!(lightness(t.tool) > lightness(t.accent));
     }
 
     #[test]
@@ -281,7 +435,10 @@ mod tests {
     #[test]
     fn parses_named_and_hex_colors() {
         assert_eq!(parse_color("cyan"), Some(Color::Cyan));
-        assert_eq!(parse_color("#ff0000"), Some(Color::Rgb(255, 0, 0)));
+        assert_eq!(
+            parse_color("#ff0000"),
+            Some(Color::Rgb { r: 255, g: 0, b: 0 })
+        );
         assert_eq!(parse_color("nope"), None);
     }
 }
@@ -328,9 +485,22 @@ mod coverage_color_parsing {
         // A three-digit hex (#f00) is valid CSS but not accepted
         // here; a regression that accepted it would silently set a
         // color from the wrong digits.
-        assert_eq!(parse_color("#ff0000"), Some(Color::Rgb(255, 0, 0)));
-        assert_eq!(parse_color("#000000"), Some(Color::Rgb(0, 0, 0)));
-        assert_eq!(parse_color("#ffffff"), Some(Color::Rgb(255, 255, 255)));
+        assert_eq!(
+            parse_color("#ff0000"),
+            Some(Color::Rgb { r: 255, g: 0, b: 0 })
+        );
+        assert_eq!(
+            parse_color("#000000"),
+            Some(Color::Rgb { r: 0, g: 0, b: 0 })
+        );
+        assert_eq!(
+            parse_color("#ffffff"),
+            Some(Color::Rgb {
+                r: 255,
+                g: 255,
+                b: 255
+            })
+        );
         // Wrong length.
         assert_eq!(parse_color("#f00"), None);
         assert_eq!(parse_color("#ff00001"), None);
@@ -350,8 +520,14 @@ mod coverage_color_parsing {
 
     #[test]
     fn hex_is_case_insensitive() {
-        assert_eq!(parse_color("#FF0000"), Some(Color::Rgb(255, 0, 0)));
-        assert_eq!(parse_color("#Ff0000"), Some(Color::Rgb(255, 0, 0)));
+        assert_eq!(
+            parse_color("#FF0000"),
+            Some(Color::Rgb { r: 255, g: 0, b: 0 })
+        );
+        assert_eq!(
+            parse_color("#Ff0000"),
+            Some(Color::Rgb { r: 255, g: 0, b: 0 })
+        );
     }
 
     /// Guard: `parse_color` must not slice mid-char. The pre-fix

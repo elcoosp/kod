@@ -12,11 +12,12 @@
 //! make.
 
 use crate::app::KodApp;
-use ratatui::buffer::Buffer;
-use ratatui::layout::Rect;
-use ratatui::style::{Modifier, Style};
-use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Clear, Paragraph, Widget};
+use tuvix::buffer::Buffer;
+use tuvix::geometry::Rect;
+use tuvix::style::{Modifier, Style};
+use tuvix::text::{Line, Span};
+use tuvix::widget::Widget;
+use tuvix::{Block, Borders, Clear, Paragraph};
 
 /// Lines of the diff shown in the dialog. Beyond this, a
 /// `… and N more lines` summary is printed — the user can approve,
@@ -60,10 +61,10 @@ impl ApprovalWidget {
         let dim_style = Style::default().fg(theme.dim);
 
         // Popup geometry is decided up front so every content line can be
-        // truncated to the inner width *before* it is pushed: with
-        // `Wrap { trim: false }` a long line wraps into extra visual rows
-        // and pushes the key legend below the popup bottom. Truncating
-        // first keeps `lines.len()` equal to the visual height.
+        // truncated to the inner width *before* it is pushed: an over-long
+        // line would otherwise spill past the popup's right edge and push
+        // the key legend below the popup bottom. Truncating first keeps
+        // `lines.len()` equal to the visual height.
         let body_w = 84u16.min(area.width).max(20);
         let inner_w = body_w.saturating_sub(2) as usize; // 2 border cells
 
@@ -83,7 +84,7 @@ impl ApprovalWidget {
                 } else {
                     dim_style
                 };
-                lines.push(Line::from(vec![
+                lines.push(Line::from_spans(vec![
                     Span::styled(format!(" {marker} {:>2}. ", i + 1), style),
                     Span::styled(item.tool_name.clone(), style),
                     Span::styled(format!("  ({})", truncate(&item.summary, 40)), dim_style),
@@ -98,14 +99,14 @@ impl ApprovalWidget {
             lines.push(Line::from(""));
         }
 
-        lines.push(Line::from(vec![
+        lines.push(Line::from_spans(vec![
             Span::styled("tool:    ", label_style),
             Span::styled(
                 truncate_width(&current.tool_name, inner_w.saturating_sub(9)),
                 Style::default(),
             ),
         ]));
-        lines.push(Line::from(vec![
+        lines.push(Line::from_spans(vec![
             Span::styled("summary: ", label_style),
             Span::styled(
                 truncate_width(&current.summary, inner_w.saturating_sub(9)),
@@ -128,14 +129,14 @@ impl ApprovalWidget {
                 } else {
                     diff_ctx_style
                 };
-                lines.push(Line::from(vec![Span::styled(
+                lines.push(Line::from_spans(vec![Span::styled(
                     truncate_width(l, inner_w),
                     style,
                 )]));
                 shown += 1;
             }
             if total_lines > shown {
-                lines.push(Line::from(vec![Span::styled(
+                lines.push(Line::from_spans(vec![Span::styled(
                     format!("… and {} more line(s)", total_lines - shown),
                     Style::default()
                         .fg(theme.dim)
@@ -143,7 +144,7 @@ impl ApprovalWidget {
                 )]));
             }
         } else {
-            lines.push(Line::from(vec![Span::styled(
+            lines.push(Line::from_spans(vec![Span::styled(
                 "(no diff — the file does not exist yet, or the change is not text)",
                 dim_style,
             )]));
@@ -151,7 +152,7 @@ impl ApprovalWidget {
 
         lines.push(Line::from(""));
         if total > 1 {
-            lines.push(Line::from(vec![
+            lines.push(Line::from_spans(vec![
                 Span::styled("y", label_style.add_modifier(Modifier::BOLD)),
                 Span::styled(" approve  ", Style::default()),
                 Span::styled("n", label_style.add_modifier(Modifier::BOLD)),
@@ -170,7 +171,7 @@ impl ApprovalWidget {
                 Span::styled(" deny all", Style::default()),
             ]));
         } else {
-            lines.push(Line::from(vec![
+            lines.push(Line::from_spans(vec![
                 Span::styled("y", label_style.add_modifier(Modifier::BOLD)),
                 Span::styled(" approve   ", Style::default()),
                 Span::styled("n / Esc", label_style.add_modifier(Modifier::BOLD)),
@@ -205,8 +206,13 @@ impl ApprovalWidget {
             .border_style(Style::default().fg(theme.warning))
             .title(Span::styled(title_text, title_style));
 
-        Clear.render(popup, buf);
-        Paragraph::new(lines).block(block).render(popup, buf);
+        Widget::render(Clear, popup, buf);
+        // Tuvix `Paragraph` has no `.block()`: paint the block first,
+        // then the paragraph into the block's inner area. The inner
+        // rect is computed before the block is moved into `render`.
+        let inner = block.inner(popup);
+        block.render(popup, buf);
+        Paragraph::new(lines).render(inner, buf);
     }
 }
 
@@ -219,13 +225,16 @@ impl Default for ApprovalWidget {
 /// Truncate to `max` display cells (not chars), appending `…` when cut.
 /// Wide CJK cells count as 2, so the result never overflows the popup.
 fn truncate_width(s: &str, max: usize) -> String {
-    if Span::raw(s).width() <= max {
+    // `Span::width()` is `u16` in tuvix (it was `usize` before),
+    // and `Span::raw` only takes `'static` borrows or owned strings —
+    // a runtime `&str` goes through `Span::shared`.
+    if usize::from(Span::shared(s, Style::default()).width()) <= max {
         return s.to_string();
     }
     let mut acc = String::new();
     let mut w = 0usize;
     for ch in s.chars() {
-        let cw = Span::raw(ch.to_string()).width().max(1);
+        let cw = usize::from(Span::raw(ch.to_string()).width().max(1));
         if w + cw > max.saturating_sub(1) {
             break;
         }

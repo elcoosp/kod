@@ -177,7 +177,7 @@ parking_lot = "0.13.0"
 dashmap = "6.2.1"
 
 # Storage
-redb = "4.3.0"
+redb = "5.0.0"
 
 # Time & dirs
 time = { version = "0.3.55", features = ["serde", "formatting", "parsing"] }
@@ -209,7 +209,7 @@ num-traits = "0.2"
 # is why this is a separate crate rather than a kod-core module.
 tree-sitter = "0.27.1"
 tree-sitter-rust = "0.24.2"
-tree-sitter-python = "0.23.6"
+tree-sitter-python = "0.25.0"
 tree-sitter-typescript = "0.23.2"
 tree-sitter-javascript = "0.25.0"
 tree-sitter-go = "0.25.0"
@@ -224,16 +224,16 @@ walkdir = "2.5.0"
 ignore = "0.4.25"
 globset = "0.4.20"
 regex = "1.13"
-notify = "8.2.0"
+notify = "9.0.0"
 fs4 = "1.1.0"
 
 # Tracing
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter", "json", "fmt"] }
 
-# TUI
-ratatui = { version = "0.30.2", features = ["unstable-rendered-line-info"] }
-crossterm = { version = "0.29.0", features = ["event-stream"] }
+# TUI — migrated from ratatui 0.30.2 + crossterm 0.29 to tuvix 0.15.0
+# (local path dependency; the doc's `git = "https://github.com"` URL was broken).
+tuvix = { git = "https://github.com/elcoosp/tuvix", tag = "v0.15.0", version = "0.15.0" }
 # Syntax highlighting in the chat widget. `default-syntaxes` and
 # `default-themes` bundle the common languages (Rust, Python, JS, TS,
 # Go, …) — pulling them in avoids a runtime file-system lookup that a

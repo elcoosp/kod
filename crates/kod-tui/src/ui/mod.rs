@@ -1,9 +1,11 @@
 //! UI rendering components.
 
-pub mod activity;
+pub mod activity_badge;
+pub mod activity_rail;
 pub mod agent_panel;
 pub mod approval;
 pub mod chat;
+pub mod chat_fingerprint;
 pub mod completions;
 pub mod header;
 pub mod help;

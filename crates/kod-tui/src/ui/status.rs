@@ -1,17 +1,17 @@
 //! Bottom status line — the "what now?" strip.
 //!
 //! Priority order: confirmation prompts > search mode >
-//! offline notice > generation progress > key hints.
+//! offline notice > generation progress > tool activity > key hints.
 //!
 //! Errors are deliberately NOT shown here: they live in the chat
 //! scroll view, never in a strip above the input box.
 
 use crate::app::KodApp;
-use ratatui::buffer::Buffer;
-use ratatui::layout::Rect;
-use ratatui::style::{Modifier, Style};
-use ratatui::text::{Line, Span};
-use ratatui::widgets::Widget;
+use tuvix::Paragraph;
+use tuvix::buffer::Buffer;
+use tuvix::geometry::Rect;
+use tuvix::style::{Modifier, Style};
+use tuvix::text::{Line, Span};
 
 /// Widget for the status bar, displayed just above the input
 pub struct StatusWidget;
@@ -24,11 +24,7 @@ impl StatusWidget {
     }
 
     /// Render the status bar.
-    #[allow(clippy::too_many_lines)]
     pub fn render(&self, app: &KodApp, area: Rect, buf: &mut Buffer) {
-        if area.width == 0 || area.height == 0 {
-            return;
-        }
         let theme = app.theme();
         let dim = Style::default().fg(theme.dim);
 
@@ -43,25 +39,15 @@ impl StatusWidget {
                     "Clear chat + memory + checkpoints? Cannot be undone. y = yes · n/Esc = keep"
                 }
             };
-            Widget::render(
-                Line::from(vec![
-                    Span::styled(
-                        " ! ",
-                        Style::default()
-                            .fg(theme.background)
-                            .bg(theme.warning)
-                            .add_modifier(Modifier::BOLD),
-                    ),
-                    Span::styled(
-                        format!(" {label}"),
-                        Style::default()
-                            .fg(theme.warning)
-                            .add_modifier(Modifier::BOLD),
-                    ),
-                ]),
-                area,
-                buf,
-            );
+            // Tuvix has no `Widget` impl for `Line`; a single-line
+            // `Paragraph` paints it identically.
+            Paragraph::new(Line::from_spans(vec![Span::styled(
+                format!(" {label}"),
+                Style::default()
+                    .fg(theme.warning)
+                    .add_modifier(Modifier::BOLD),
+            )]))
+            .render(area, buf);
             return;
         }
 
@@ -69,19 +55,19 @@ impl StatusWidget {
         // label is built in KodApp::search_status_label, which is
         // non-empty for every state where the search bar should be
         // visible — including "editing, empty query" (`/search` just
-        // opened, user has not typed yet).
+        // opened, user has not typed yet). The previous guard
+        // (`is_searching()`) excluded the editing state, which is why
+        // `/search` with no argument used to render no feedback at
+        // all.
         let search_label = app.search_status_label();
         if !search_label.is_empty() {
-            Widget::render(
-                Line::from(vec![Span::styled(
-                    format!("{search_label} "),
-                    Style::default()
-                        .fg(theme.accent)
-                        .add_modifier(Modifier::BOLD),
-                )]),
-                area,
-                buf,
-            );
+            Paragraph::new(Line::from_spans(vec![Span::styled(
+                format!("{search_label} "),
+                Style::default()
+                    .fg(theme.accent)
+                    .add_modifier(Modifier::BOLD),
+            )]))
+            .render(area, buf);
             return;
         }
 
@@ -93,16 +79,13 @@ impl StatusWidget {
 
         // 4. Offline notice with a way back.
         if app.is_offline() {
-            Widget::render(
-                Line::from(vec![Span::styled(
-                    " offline — provider unreachable · /retry to reconnect · /model to switch ",
-                    Style::default()
-                        .fg(theme.error)
-                        .add_modifier(Modifier::BOLD),
-                )]),
-                area,
-                buf,
-            );
+            Paragraph::new(Line::from_spans(vec![Span::styled(
+                " offline — provider unreachable · /retry to reconnect · /model to switch ",
+                Style::default()
+                    .fg(theme.error)
+                    .add_modifier(Modifier::BOLD),
+            )]))
+            .render(area, buf);
             return;
         }
 
@@ -112,6 +95,11 @@ impl StatusWidget {
         //    *finished* turn's figure (`took …`), so the two never
         //    duplicate.
         if app.is_generating() {
+            // Delta §11.4: when more than one tool row is in flight, an
+            // aggregate beats repeating the newest tool's brief. When a
+            // single tool is running and its row is visible in the chat,
+            // the row already shows the brief; the strip says "working…"
+            // so the two are not duplicates.
             let running = app.running_tool_count();
             let phase = if running > 1 {
                 format!("⚙ {running} tools running…")
@@ -120,21 +108,17 @@ impl StatusWidget {
             {
                 "working…".to_string()
             } else {
-                app.phase_label().unwrap_or_else(|| "thinking…".to_string())
+                app.phase_label()
+                    .unwrap_or_else(|| "reasoning…".to_string())
             };
             let mut spans = vec![
                 Span::styled(
-                    format!(" {} ", app.spinner_frame()),
+                    format!("{} ", app.spinner_frame()),
                     Style::default()
-                        .fg(theme.accent)
+                        .fg(theme.warning)
                         .add_modifier(Modifier::BOLD),
                 ),
-                Span::styled(
-                    phase,
-                    Style::default()
-                        .fg(theme.assistant)
-                        .add_modifier(Modifier::BOLD),
-                ),
+                Span::styled(phase, Style::default().fg(theme.warning)),
             ];
             // Live wall-clock of the running turn. Empty when the turn
             // never started the spinner (e.g. a swarm drive that sets
@@ -154,15 +138,15 @@ impl StatusWidget {
                 spans.push(Span::styled(format!(" · {rate:.0} tok/s"), dim));
             }
             spans.push(Span::styled(" · Esc cancels", dim));
-            Widget::render(Line::from(spans), area, buf);
+            Paragraph::new(Line::from_spans(spans)).render(area, buf);
             return;
         }
 
-        Widget::render(
-            Line::from(vec![Span::styled(format!(" {} ", app.hint_line()), dim)]),
-            area,
-            buf,
-        );
+        Paragraph::new(Line::from_spans(vec![Span::styled(
+            format!(" {} ", app.hint_line()),
+            dim,
+        )]))
+        .render(area, buf);
     }
 }
 

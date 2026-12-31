@@ -118,11 +118,32 @@ fn test_tool_execution() {
 
     app.complete_tool_execution("", "read_file", "File contents...");
 
-    assert!(
-        app.messages()
-            .iter()
-            .any(|m| { m.role == MessageRole::Tool && m.content.contains("read_file") })
+    // The completed call leaves a Tool row; its readable data lives
+    // in the activity group behind the message (message content is
+    // only the `[activity:...]|...` rev token).
+    let msg = app
+        .messages()
+        .iter()
+        .rev()
+        .find(|m| m.role == MessageRole::Tool)
+        .expect("expected a Tool message");
+    let group = app
+        .activity_group(&msg.id)
+        .expect("expected an activity group behind the Tool message");
+    assert_eq!(group.steps.len(), 1);
+    assert_eq!(
+        group.steps[0].status,
+        kod_tui::app::activity::ActivityStatus::Completed
     );
+    assert_eq!(group.steps[0].output, "File contents...");
+    // And the user sees the result: expand the rail and the rendered
+    // chat shows the step body.
+    assert!(app.toggle_newest_activity_group());
+    let area = tuvix::geometry::Rect::new(0, 0, 100, 40);
+    let mut buf = tuvix::buffer::Buffer::empty(area);
+    kod_tui::ui::ChatWidget::new().render(&app, area, &mut buf);
+    let text: String = buf.content.iter().map(|c| c.symbol.to_string()).collect();
+    assert!(text.contains("File contents..."), "got: {text}");
 }
 
 #[test]

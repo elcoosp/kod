@@ -1,4 +1,4 @@
-//! Minimal Markdown → styled `ratatui::Line` renderer for the chat.
+//! Minimal Markdown → styled `tuvix::Line` renderer for the chat.
 //!
 //! # Why a hand-rolled parser
 //!
@@ -42,7 +42,7 @@
 //!
 //! # Output
 //!
-//! [`render`] returns `Vec<Line<'static>>` — every string is owned,
+//! [`render`] returns `Vec<Line>` — every string is owned,
 //! so the caller can hold onto the result without lifetime
 //! gymnastics. The caller is expected to place each line inside
 //! whatever frame it uses (the chat widget wraps the whole thing in
@@ -51,8 +51,8 @@
 
 use crate::highlight;
 use crate::theme::Theme;
-use ratatui::style::{Modifier, Style};
-use ratatui::text::{Line, Span};
+use tuvix::style::{Modifier, Style};
+use tuvix::text::{Line, Span};
 
 /// Parse the markdown source and render it as styled lines, each
 /// fitting within `width` display columns.
@@ -63,10 +63,10 @@ use ratatui::text::{Line, Span};
 /// alternative, letting a 200-character identifier spill past the
 /// terminal's right edge, is worse than a soft wrap inside the word.
 #[must_use]
-pub fn render(markdown: &str, width: usize, theme: &Theme) -> Vec<Line<'static>> {
+pub fn render(markdown: &str, width: usize, theme: &Theme) -> Vec<Line> {
     let width = width.max(1);
     let blocks = parse(markdown);
-    let mut out: Vec<Line<'static>> = Vec::new();
+    let mut out: Vec<Line> = Vec::new();
     for block in &blocks {
         render_block(block, width, theme, &mut out);
     }
@@ -108,7 +108,7 @@ use std::sync::Arc;
 /// scroll position, so FIFO eviction is effectively LRU for this
 /// access pattern.
 pub struct RenderCache {
-    entries: std::sync::Mutex<HashMap<CacheKey, Arc<Vec<Line<'static>>>>>,
+    entries: std::sync::Mutex<HashMap<CacheKey, Arc<Vec<Line>>>>,
     /// Insertion order of live keys. Front = oldest.
     order: std::sync::Mutex<std::collections::VecDeque<CacheKey>>,
     capacity: usize,
@@ -154,12 +154,7 @@ impl RenderCache {
     ///
     /// The returned `Arc` is shared with the cache; the caller can clone
     /// it cheaply to build a `Text` value without copying the lines.
-    pub fn get_or_render(
-        &self,
-        content: &str,
-        width: usize,
-        theme: &Theme,
-    ) -> Arc<Vec<Line<'static>>> {
+    pub fn get_or_render(&self, content: &str, width: usize, theme: &Theme) -> Arc<Vec<Line>> {
         let key = CacheKey {
             content_hash: fnv1a(content.as_bytes()),
             content_len: content.len(),
@@ -427,7 +422,7 @@ fn parse_numbered(s: &str) -> Option<(usize, String)> {
 // Rendering
 // ---------------------------------------------------------------------------
 
-fn render_block(block: &Block, width: usize, theme: &Theme, out: &mut Vec<Line<'static>>) {
+fn render_block(block: &Block, width: usize, theme: &Theme, out: &mut Vec<Line>) {
     match block {
         Block::Blank => out.push(Line::from("")),
 
@@ -489,7 +484,7 @@ fn render_block(block: &Block, width: usize, theme: &Theme, out: &mut Vec<Line<'
         Block::Paragraph { text } => {
             let inline = parse_inline(text, theme);
             let base = Style::default().fg(theme.assistant);
-            let spans: Vec<Span<'static>> = inline
+            let spans: Vec<Span> = inline
                 .into_iter()
                 .map(|span| {
                     // The inline parser returns `Style::default()`
@@ -517,7 +512,7 @@ fn render_block(block: &Block, width: usize, theme: &Theme, out: &mut Vec<Line<'
             for row in rows {
                 let mut spans = vec![Span::styled(" ", pad)];
                 spans.extend(row);
-                out.push(Line::from(spans));
+                out.push(Line::from_spans(spans));
             }
         }
     }
@@ -541,8 +536,8 @@ fn header_style(level: u8, theme: &Theme) -> Style {
 /// `_italic_` delimiters. Unterminated delimiters are emitted
 /// literally — a streaming reply may end mid-bold, and dropping the
 /// marker would make the partial text unreadable.
-fn parse_inline(text: &str, theme: &Theme) -> Vec<Span<'static>> {
-    let mut spans: Vec<Span<'static>> = Vec::new();
+fn parse_inline(text: &str, theme: &Theme) -> Vec<Span> {
+    let mut spans: Vec<Span> = Vec::new();
     let mut buf = String::new();
     let chars: Vec<char> = text.chars().collect();
     let mut i = 0;
@@ -645,7 +640,7 @@ fn find_double(chars: &[char], from: usize, target: char) -> Option<usize> {
 /// then chunk them into lines of at most `width` display columns,
 /// breaking at word boundaries when possible and mid-word when a
 /// single word exceeds the width.
-fn wrap_spans(spans: Vec<Span<'static>>, width: usize) -> Vec<Line<'static>> {
+fn wrap_spans(spans: Vec<Span>, width: usize) -> Vec<Line> {
     let width = width.max(1);
 
     // Flatten.
@@ -747,7 +742,7 @@ fn wrap_spans(spans: Vec<Span<'static>>, width: usize) -> Vec<Line<'static>> {
     lines
         .into_iter()
         .map(|line_chars| {
-            let mut spans: Vec<Span<'static>> = Vec::new();
+            let mut spans: Vec<Span> = Vec::new();
             let mut run = String::new();
             let mut run_style: Option<Style> = None;
             for (c, style) in line_chars {
@@ -764,7 +759,7 @@ fn wrap_spans(spans: Vec<Span<'static>>, width: usize) -> Vec<Line<'static>> {
             if let Some(s) = run_style {
                 spans.push(Span::styled(run, s));
             }
-            Line::from(spans)
+            Line::from_spans(spans)
         })
         .collect()
 }
@@ -772,7 +767,7 @@ fn wrap_spans(spans: Vec<Span<'static>>, width: usize) -> Vec<Line<'static>> {
 /// Prepend `indent` to every line after the first. Used for list
 /// continuations: a bullet's wrapped text lines up under the bullet's
 /// text, not under its marker.
-fn indent_continuation(lines: Vec<Line<'static>>, indent: &str) -> Vec<Line<'static>> {
+fn indent_continuation(lines: Vec<Line>, indent: &str) -> Vec<Line> {
     if lines.len() <= 1 {
         return lines;
     }
@@ -785,7 +780,7 @@ fn indent_continuation(lines: Vec<Line<'static>>, indent: &str) -> Vec<Line<'sta
             } else {
                 let mut spans = vec![Span::raw(indent.to_string())];
                 spans.extend(line.spans);
-                Line::from(spans)
+                Line::from_spans(spans)
             }
         })
         .collect()
@@ -812,7 +807,7 @@ mod tests {
         Theme::dark()
     }
 
-    fn rendered_text(lines: &[Line<'static>]) -> String {
+    fn rendered_text(lines: &[Line]) -> String {
         lines
             .iter()
             .map(|l| {
@@ -920,12 +915,12 @@ mod tests {
         assert!(!text.contains(&"x".repeat(200)));
     }
 
-    fn fgs(line: &Line<'static>) -> Vec<Option<ratatui::style::Color>> {
+    fn fgs(line: &Line) -> Vec<Option<tuvix::style::Color>> {
         line.spans.iter().map(|s| s.style.fg).collect()
     }
 
-    fn distinct(line: &Line<'static>) -> usize {
-        let mut seen: Vec<Option<ratatui::style::Color>> = Vec::new();
+    fn distinct(line: &Line) -> usize {
+        let mut seen: Vec<Option<tuvix::style::Color>> = Vec::new();
         for f in fgs(line) {
             if !seen.contains(&f) {
                 seen.push(f);
@@ -937,6 +932,14 @@ mod tests {
     #[test]
     fn paragraph_text_uses_the_assistant_colour() {
         let t = theme();
+        assert_eq!(
+            t.assistant,
+            tuvix::style::Color::Rgb {
+                r: 226,
+                g: 232,
+                b: 240
+            }
+        );
         let out = render("hello world", 40, &t);
         assert_eq!(out[0].spans[0].style.fg, Some(t.assistant));
     }

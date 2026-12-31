@@ -5,11 +5,12 @@
 //! Backspace edits, Esc cancels.
 
 use crate::app::KodApp;
-use ratatui::buffer::Buffer;
-use ratatui::layout::Rect;
-use ratatui::style::{Modifier, Style};
-use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Clear, Paragraph, Widget, Wrap};
+use tuvix::buffer::Buffer;
+use tuvix::geometry::Rect;
+use tuvix::style::{Modifier, Style};
+use tuvix::text::{Line, Span};
+use tuvix::widget::Widget;
+use tuvix::{Block, Borders, Clear, Paragraph, Wrap};
 
 /// The question-prompt widget.
 pub struct QuestionWidget;
@@ -32,15 +33,18 @@ impl QuestionWidget {
             .add_modifier(Modifier::BOLD);
         let dim = Style::default().fg(theme.dim);
 
-        let mut lines = vec![Line::from(vec![Span::styled(
+        let mut lines = vec![Line::from_spans(vec![Span::styled(
             q.question.clone(),
             Style::default(),
         )])];
         if let Some(hint) = &q.placeholder {
-            lines.push(Line::from(vec![Span::styled(format!("hint: {hint}"), dim)]));
+            lines.push(Line::from_spans(vec![Span::styled(
+                format!("hint: {hint}"),
+                dim,
+            )]));
         }
         lines.push(Line::from(""));
-        lines.push(Line::from(vec![
+        lines.push(Line::from_spans(vec![
             Span::styled("> ", Style::default().fg(theme.accent)),
             Span::styled(app.question_input().to_string(), Style::default()),
             Span::styled(
@@ -51,7 +55,7 @@ impl QuestionWidget {
             ),
         ]));
         lines.push(Line::from(""));
-        lines.push(Line::from(vec![Span::styled(
+        lines.push(Line::from_spans(vec![Span::styled(
             "Enter submits · Esc cancels",
             dim,
         )]));
@@ -70,11 +74,15 @@ impl QuestionWidget {
             .border_style(Style::default().fg(theme.accent))
             .title(Span::styled(" question ", title));
 
-        Clear.render(popup, buf);
+        Widget::render(Clear, popup, buf);
+        // Tuvix `Paragraph` has no `.block()`: paint the block first,
+        // then the paragraph into the block's inner area. The inner
+        // rect is computed before the block is moved into `render`.
+        let inner = block.inner(popup);
+        block.render(popup, buf);
         Paragraph::new(lines)
-            .block(block)
-            .wrap(Wrap { trim: false })
-            .render(popup, buf);
+            .wrap(Wrap::trim(false))
+            .render(inner, buf);
     }
 }
 

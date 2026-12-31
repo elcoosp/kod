@@ -10,17 +10,29 @@
 //! `Result`.
 
 use crate::theme::Theme;
-use ratatui::style::{Color, Modifier, Style};
-use ratatui::text::Span;
 use std::sync::OnceLock;
 use syntect::easy::HighlightLines;
 use syntect::highlighting::{FontStyle, Style as SyntectStyle, Theme as SyntectTheme, ThemeSet};
 use syntect::parsing::{SyntaxReference, SyntaxSet};
+use tuvix::style::{Color, Modifier, Style};
+use tuvix::text::Span;
 
 /// Background painted behind code and diff bodies.
-pub const CODE_BG: Color = Color::Rgb(28, 30, 38);
-const ADD_BG: Color = Color::Rgb(23, 44, 31);
-const DEL_BG: Color = Color::Rgb(54, 26, 31);
+pub const CODE_BG: Color = Color::Rgb {
+    r: 28,
+    g: 30,
+    b: 38,
+};
+const ADD_BG: Color = Color::Rgb {
+    r: 23,
+    g: 44,
+    b: 31,
+};
+const DEL_BG: Color = Color::Rgb {
+    r: 54,
+    g: 26,
+    b: 31,
+};
 const SYNTECT_THEME: &str = "base16-eighties.dark";
 const DIFF_FENCES: [&str; 4] = ["diff", "patch", "udiff", "gitdiff"];
 
@@ -67,7 +79,7 @@ pub fn code_rows(
     lang: Option<&str>,
     width: usize,
     theme: &Theme,
-) -> Vec<Vec<Span<'static>>> {
+) -> Vec<Vec<Span>> {
     let width = width.max(1);
     let token = lang.map(fence_token).unwrap_or_default();
     if DIFF_FENCES.contains(&token.as_str()) {
@@ -86,7 +98,7 @@ pub fn code_style(theme: &Theme) -> Style {
     Style::default().fg(theme.code).bg(CODE_BG)
 }
 
-fn flat_row(line: &str, width: usize, theme: &Theme) -> Vec<Span<'static>> {
+fn flat_row(line: &str, width: usize, theme: &Theme) -> Vec<Span> {
     truncate(
         vec![Span::styled(line.to_string(), code_style(theme))],
         width,
@@ -98,7 +110,7 @@ fn highlight_rows(
     syntax: &SyntaxReference,
     syn_theme: &SyntectTheme,
     width: usize,
-) -> Vec<Vec<Span<'static>>> {
+) -> Vec<Vec<Span>> {
     let syntaxes = &highlighter().syntaxes;
     let mut h = HighlightLines::new(syntax, syn_theme);
     lines
@@ -159,7 +171,7 @@ pub fn diff_rows(
     syntax: Option<&'static SyntaxReference>,
     width: usize,
     theme: &Theme,
-) -> Vec<Vec<Span<'static>>> {
+) -> Vec<Vec<Span>> {
     let width = width.max(1);
     let hl = highlighter();
     let mut h = syntax
@@ -177,7 +189,7 @@ fn diff_row(
     sx: &SyntaxSet,
     width: usize,
     theme: &Theme,
-) -> Vec<Span<'static>> {
+) -> Vec<Span> {
     if is_hunk(line) {
         let st = Style::default()
             .fg(theme.accent)
@@ -298,7 +310,11 @@ fn fence_token(info: &str) -> String {
 }
 fn convert_style(st: SyntectStyle) -> Style {
     let fg = st.foreground;
-    let mut out = Style::default().fg(Color::Rgb(fg.r, fg.g, fg.b));
+    let mut out = Style::default().fg(Color::Rgb {
+        r: fg.r,
+        g: fg.g,
+        b: fg.b,
+    });
     if st.font_style.contains(FontStyle::BOLD) {
         out = out.add_modifier(Modifier::BOLD);
     }
@@ -311,7 +327,7 @@ fn convert_style(st: SyntectStyle) -> Style {
     out
 }
 
-fn push_span(spans: &mut Vec<Span<'static>>, text: &str, style: Style) {
+fn push_span(spans: &mut Vec<Span>, text: &str, style: Style) {
     if text.is_empty() {
         return;
     }
@@ -326,7 +342,7 @@ fn push_span(spans: &mut Vec<Span<'static>>, text: &str, style: Style) {
     spans.push(Span::styled(text.to_string(), style));
 }
 
-fn trim_newline(spans: &mut Vec<Span<'static>>) {
+fn trim_newline(spans: &mut Vec<Span>) {
     if let Some(last) = spans.last_mut()
         && last.content.ends_with('\n')
     {
@@ -345,14 +361,14 @@ fn bg(style: Style, tint: Option<Color>) -> Style {
 
 /// Cut `spans` to `width` columns (ratatui's own widths, so the measuring
 /// `Paragraph` never re-wraps), appending `…` when cut.
-fn truncate(mut spans: Vec<Span<'static>>, width: usize) -> Vec<Span<'static>> {
-    let total: usize = spans.iter().map(Span::width).sum();
+fn truncate(mut spans: Vec<Span>, width: usize) -> Vec<Span> {
+    let total: usize = spans.iter().map(|s| s.width() as usize).sum();
     if total <= width {
         spans.retain(|s| !s.content.is_empty());
         return spans;
     }
     let budget = width.saturating_sub(1);
-    let mut out: Vec<Span<'static>> = Vec::new();
+    let mut out: Vec<Span> = Vec::new();
     let mut used = 0usize;
     let mut es = Style::default();
     for span in spans {
@@ -362,7 +378,7 @@ fn truncate(mut spans: Vec<Span<'static>>, width: usize) -> Vec<Span<'static>> {
         }
         let mut kept = String::new();
         for ch in span.content.chars() {
-            let cw = Span::raw(ch.to_string()).width().max(1);
+            let cw = Span::raw(ch.to_string()).width().max(1) as usize;
             if used + cw > budget {
                 break;
             }
@@ -386,10 +402,10 @@ mod tests {
     fn theme() -> Theme {
         Theme::dark()
     }
-    fn txt(row: &[Span<'static>]) -> String {
+    fn txt(row: &[Span]) -> String {
         row.iter().map(|s| s.content.as_ref()).collect()
     }
-    fn distinct(row: &[Span<'static>]) -> usize {
+    fn distinct(row: &[Span]) -> usize {
         let mut seen: Vec<Option<Color>> = Vec::new();
         for f in row.iter().map(|s| s.style.fg) {
             if !seen.contains(&f) {
@@ -448,7 +464,7 @@ mod tests {
     fn code_truncates_to_width() {
         let long = "x".repeat(200);
         let rows = code_rows(&[&long], Some("rust"), 20, &theme());
-        let w: usize = rows[0].iter().map(Span::width).sum();
+        let w: usize = rows[0].iter().map(|s| s.width() as usize).sum();
         assert!(w <= 20);
         assert!(txt(&rows[0]).ends_with('…'));
     }
@@ -543,7 +559,7 @@ mod tests {
         let t = theme();
         let long = format!("+{}", "y".repeat(120));
         let rows = diff_rows(&[&long], None, 20, &t);
-        let w: usize = rows[0].iter().map(Span::width).sum();
+        let w: usize = rows[0].iter().map(|s| s.width() as usize).sum();
         assert!(w <= 20);
         assert!(txt(&rows[0]).ends_with('…'));
     }
